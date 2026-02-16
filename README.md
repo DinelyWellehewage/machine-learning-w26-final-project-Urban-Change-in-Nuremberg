@@ -1,2 +1,77 @@
-# machine-learning-w26-final-project
+# Project Specification – Mapping Urban Change in Nuremberg
 Machine learning project for Mapping Urban Change in Nuremberg 
+
+## 1. Study Area
+
+City of Nuremberg, Germany.
+
+## 2. Spatial Unit
+
+250m × 250m grid covering the city boundary.  
+Grid is fixed across all years.
+
+## 3. Time Periods
+
+* Year A: 2020  
+* Year B: 2021  
+
+## 4. Labels (from ESA WorldCover)
+
+For each grid cell and year:
+
+* built_up proportion  
+* vegetation proportion (merged vegetation classes)  
+* water proportion  
+* other proportion  
+
+Change labels:
+
+* Δbuilt_up = built_up_2021 − built_up_2020  
+* Δvegetation = vegetation_2021 − vegetation_2020  
+* Δwater = water_2021 − water_2020  
+
+## 5. Features (from Sentinel-2)
+
+For each year:
+
+* Median B02, B03, B04, B08, B11  
+* NDVI  
+* NDBI  
+* NDWI  
+* Valid pixel ratio (cloud/missing proxy)  
+
+Change modeling approach:  
+We will use concatenated features:  
+[features_2020, features_2021]
+
+## 6. Models
+
+* Model 1 (interpretable): Linear Regression  
+* Model 2 (nonlinear): Random Forest  
+
+## 7. Evaluation Strategy
+
+* Spatial holdout (east 25% of city)  
+* Metrics:
+
+  * MAE  
+  * R²  
+  * Sign accuracy for change  
+  * False change rate  
+
+## 8. Uncertainty
+
+Bootstrap ensemble (50 runs)
+
+## 9. Interactive Product
+
+Streamlit dashboard with:
+
+* Map  
+* Time selection  
+* Composition layer  
+* Change layer  
+* Uncertainty overlay  
+* Limitations explanation  
+
+
