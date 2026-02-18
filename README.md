@@ -34,10 +34,10 @@ Change labels:
 
 For each year:
 
-* Median B02, B03, B04, B08, B11  
-* NDVI  
-* NDBI  
-* NDWI  
+* Median B02- Blue, B03 - Green, B04 - Red, B08 - NIR, B11  
+* NDVI  -> vegetation health
+* NDBI  → built-up indicator
+* NDWI  -> water presence
 * Valid pixel ratio (cloud/missing proxy)  
 
 Change modeling approach:  
