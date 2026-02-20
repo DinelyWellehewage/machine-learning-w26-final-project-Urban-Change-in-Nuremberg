@@ -75,3 +75,10 @@ Streamlit dashboard with:
 * Limitations explanation  
 
 
+Run for both years to create labels
+
+```
+python -m src.labels.run_worldcover_labels --year 2020
+python -m src.labels.run_worldcover_labels --year 2021
+
+```
