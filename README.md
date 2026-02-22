@@ -117,6 +117,12 @@ Build one GeoJSON for the app
 ```
 python -m src.app.build_app_geojson
 ```
+Random Forest Analysis
+
+```
+python -m src.models.train_rf_change
+```
+# Analysis of Random Forest not included in dashboard yet
 
 Streamlit dashboard
 
