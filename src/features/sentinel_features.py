@@ -30,7 +30,8 @@ def _search_s2_items(bbox_wgs84, year: int, cloud_lt: int = 30):
     # Summer window reduces seasonal variation and clouds.
     start = f"{year}-06-01"
     end = f"{year}-08-31"
-
+    
+    # Retrieves all scenes in summer window over bbox.
     search = catalog.search(
         collections=["sentinel-2-l2a"],
         bbox=bbox_wgs84,
