@@ -96,18 +96,14 @@ def main():
     # Load dataset
     # -------------------------------------------------
     df = pd.read_csv(DATA_PROCESSED / "modeling_dataset_2020_2021.csv")
-
-    # Drop rows with missing values
     df = df.dropna()
+
     print("Rows after dropna:", len(df))
 
     # -------------------------------------------------
     # Feature selection
     # -------------------------------------------------
     feature_cols = [c for c in df.columns if c.startswith(("B", "ND"))]
-
-    X = df[feature_cols].values
-    y = df["d_built"].values
 
     # -------------------------------------------------
     # Spatial Split
@@ -118,83 +114,96 @@ def main():
     print("Test size:", len(test))
     print("Spatial thresholds (cx, cy):", thresholds)
 
-    X_train = train[feature_cols].values
-    y_train = train["d_built"].values
-
-    X_test = test[feature_cols].values
-    y_test = test["d_built"].values
-
     # -------------------------------------------------
-    # Baseline (predict zero change)
+    # Targets to train
     # -------------------------------------------------
-    baseline_pred = np.zeros_like(y_test)
-    baseline_mae = mean_absolute_error(y_test, baseline_pred)
+    targets = ["d_built", "d_veg", "d_water"]
 
-    print("\n=== Random Forest (Δ built-up) ===")
-    print("Baseline MAE (predict 0):", baseline_mae)
+    for target in targets:
 
-    # -------------------------------------------------
-    # Train Random Forest
-    # -------------------------------------------------
-    model = RandomForestRegressor(
-        n_estimators=300,
-        max_depth=None,
-        random_state=42,
-        n_jobs=-1
-    )
+        print("\n====================================")
+        print(f"=== Random Forest ({target}) ===")
+        print("====================================")
 
-    model.fit(X_train, y_train)
+        X_train = train[feature_cols].values
+        y_train = train[target].values
 
-    # -------------------------------------------------
-    # Predictions
-    # -------------------------------------------------
-    y_train_pred = model.predict(X_train)
-    y_test_pred = model.predict(X_test)
+        X_test = test[feature_cols].values
+        y_test = test[target].values
 
-    # -------------------------------------------------
-    # Metrics
-    # -------------------------------------------------
-    print("Train MAE:", mean_absolute_error(y_train, y_train_pred))
-    print("Test  MAE:", mean_absolute_error(y_test, y_test_pred))
-    print("Train R2 :", r2_score(y_train, y_train_pred))
-    print("Test  R2 :", r2_score(y_test, y_test_pred))
-    print("Sign accuracy (test):", sign_accuracy(y_test, y_test_pred))
-    print("False change rate (test):", false_change_rate(y_test, y_test_pred))
+        # -------------------------------------------------
+        # Baseline (predict zero change)
+        # -------------------------------------------------
+        baseline_pred = np.zeros_like(y_test)
+        baseline_mae = mean_absolute_error(y_test, baseline_pred)
 
-    # -------------------------------------------------
-    # Feature Importance
-    # -------------------------------------------------
-    importance_df = pd.DataFrame({
-        "feature": feature_cols,
-        "importance": model.feature_importances_
-    }).sort_values("importance", ascending=False)
+        print("Baseline MAE (predict 0):", baseline_mae)
 
-    print("\nTop 10 feature importances:")
-    print(importance_df.head(10))
+        # -------------------------------------------------
+        # Train Random Forest
+        # -------------------------------------------------
+        model = RandomForestRegressor(
+            n_estimators=300,
+            max_depth=None,
+            random_state=42,
+            n_jobs=-1
+        )
 
-    # Save feature importance for Streamlit
-    output_dir = Path("outputs/app")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    importance_df.to_csv(output_dir / "rf_feature_importance.csv", index=False)
+        model.fit(X_train, y_train)
 
-    # -------------------------------------------------
-    # Bootstrap Uncertainty
-    # -------------------------------------------------
-    print("\nRunning bootstrap (50 runs)...")
-    mean_uncertainty = bootstrap_uncertainty(
-        X_train, y_train, X_test, n_runs=50
-    )
-    print("Mean test uncertainty:", mean_uncertainty)
+        # -------------------------------------------------
+        # Predictions
+        # -------------------------------------------------
+        y_train_pred = model.predict(X_train)
+        y_test_pred = model.predict(X_test)
 
-    # -------------------------------------------------
-    # Save Model
-    # -------------------------------------------------
-    model_dir = Path("models")
-    model_dir.mkdir(exist_ok=True)
+        # -------------------------------------------------
+        # Metrics
+        # -------------------------------------------------
+        print("Train MAE:", mean_absolute_error(y_train, y_train_pred))
+        print("Test  MAE:", mean_absolute_error(y_test, y_test_pred))
+        print("Train R2 :", r2_score(y_train, y_train_pred))
+        print("Test  R2 :", r2_score(y_test, y_test_pred))
+        print("Sign accuracy (test):", sign_accuracy(y_test, y_test_pred))
+        print("False change rate (test):", false_change_rate(y_test, y_test_pred))
 
-    joblib.dump(model, model_dir / "rf_model.joblib")
+        # -------------------------------------------------
+        # Feature Importance
+        # -------------------------------------------------
+        importance_df = pd.DataFrame({
+            "feature": feature_cols,
+            "importance": model.feature_importances_
+        }).sort_values("importance", ascending=False)
 
-    print("\nRandom Forest model saved to /models/")
+        print("\nTop 5 feature importances:")
+        print(importance_df.head(5))
+
+        # Save feature importance
+        output_dir = Path("outputs/app")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        importance_df.to_csv(
+            output_dir / f"rf_feature_importance_{target}.csv",
+            index=False
+        )
+
+        # -------------------------------------------------
+        # Bootstrap Uncertainty
+        # -------------------------------------------------
+        print("\nRunning bootstrap (50 runs)...")
+        mean_uncertainty = bootstrap_uncertainty(
+            X_train, y_train, X_test, n_runs=50
+        )
+        print("Mean test uncertainty:", mean_uncertainty)
+
+        # -------------------------------------------------
+        # Save Model
+        # -------------------------------------------------
+        model_dir = Path("models")
+        model_dir.mkdir(exist_ok=True)
+
+        joblib.dump(model, model_dir / f"rf_model_{target}.joblib")
+
+    print("\nAll Random Forest models trained and saved.")
 
 
 if __name__ == "__main__":
