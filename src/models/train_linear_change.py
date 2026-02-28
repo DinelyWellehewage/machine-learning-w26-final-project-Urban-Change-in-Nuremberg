@@ -43,15 +43,15 @@ def main():
 
     print("Rows after dropna:", len(df))
 
-    # --- Features ---
+    # Features
     feature_cols = [c for c in df.columns 
                 if c.startswith(("B", "ND"))]
     X = df[feature_cols].values
 
-    # --- Target ---
+    # Target
     y = df["d_built"].values
 
-    # --- Spatial split ---
+    # Spatial split
     train, test, threshold = spatial_split(df)
 
     X_train = train[feature_cols].values
@@ -64,15 +64,15 @@ def main():
     print("Test size:", len(test))
     print("Spatial threshold (cx):", threshold)
 
-    # --- Train model ---
+    # Train model
     model = LinearRegression()
     model.fit(X_train, y_train)
 
-    # --- Predictions ---
+    # Predictions
     y_train_pred = model.predict(X_train)
     y_test_pred = model.predict(X_test)
 
-    # --- Metrics ---
+    # Metrics
     print("\n=== Linear Regression (Δ built-up) ===")
     print("Train MAE:", mean_absolute_error(y_train, y_train_pred))
     print("Test  MAE:", mean_absolute_error(y_test, y_test_pred))
@@ -80,7 +80,7 @@ def main():
     print("Test  R2 :", r2_score(y_test, y_test_pred))
     print("Sign accuracy (test):", sign_accuracy(y_test, y_test_pred))
 
-    # --- Coefficients ---
+    # Coefficients
     print("\nTop coefficients (absolute value):")
     coef_df = pd.DataFrame({
         "feature": feature_cols,
