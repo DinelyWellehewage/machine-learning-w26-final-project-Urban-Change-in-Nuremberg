@@ -65,10 +65,19 @@ def main():
 
     print("Rows after dropna:", len(df))
 
-    # -------------------------------------------------
-    # Feature selection
-    # -------------------------------------------------
-    feature_cols = [c for c in df.columns if c.startswith(("B", "ND"))]
+    # Features
+    feature_cols = [c for c in df.columns 
+                if c.startswith(("B", "ND"))]
+    X = df[feature_cols].values
+
+    # Target
+    y = df["d_built"].values
+
+    # Spatial split
+    train, test, threshold = spatial_split(df)
+
+    X_train = train[feature_cols].values
+    y_train = train["d_built"].values
 
     # -------------------------------------------------
     # Spatial Split

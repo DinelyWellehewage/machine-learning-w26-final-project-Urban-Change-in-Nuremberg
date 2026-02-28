@@ -18,7 +18,7 @@ WC_WATER = 80
 WC_VEG_SET = {10, 20, 30, 40, 90}
 
 
-def _get_worldcover_item_for_year(catalog: Client, boundary_wgs84_geom, year: int):
+def get_worldcover_item_for_year(catalog: Client, boundary_wgs84_geom, year: int):
     search = catalog.search(
         collections=["esa-worldcover"],
         intersects=boundary_wgs84_geom,
@@ -40,7 +40,7 @@ def _get_worldcover_item_for_year(catalog: Client, boundary_wgs84_geom, year: in
             f"Could not find a WorldCover item for year={year}. "
             f"Example ids: {[it.id for it in items[:10]]}"
         )
-
+    # STAC service returns a list of “items” (tiles) that cover Nuremberg
     return candidates[0]
 
 
@@ -64,7 +64,7 @@ def build_worldcover_labels_for_year(
     boundary_wgs84 = boundary_utm.to_crs(CRS_WGS84)
     geom_wgs84 = mapping(boundary_wgs84.geometry.iloc[0])
 
-    item = _get_worldcover_item_for_year(catalog, geom_wgs84, year)
+    item = get_worldcover_item_for_year(catalog, geom_wgs84, year)
 
     asset = item.assets.get("map")
     if asset is None:
@@ -72,7 +72,7 @@ def build_worldcover_labels_for_year(
 
     cog_url = asset.href
 
-    # --- Clip raster to boundary for speed ---
+    # Clip raster to boundary for speed
     with rasterio.open(cog_url) as src:
         raster_crs = src.crs
         boundary_r = boundary_utm.to_crs(raster_crs)
