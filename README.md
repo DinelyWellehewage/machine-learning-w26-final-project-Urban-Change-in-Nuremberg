@@ -75,3 +75,51 @@ Streamlit dashboard with:
 * Limitations explanation  
 
 
+```
+python -m src.geo.run_make_boundary_and_grid
+```
+
+Run for both years to create labels
+
+```
+python -m src.labels.run_worldcover_labels --year 2020
+python -m src.labels.run_worldcover_labels --year 2021
+
+```
+Run for both years 
+
+```
+python -m src.features.run_sentinel_features --year 2020
+python -m src.features.run_sentinel_features --year 2021
+```
+
+Build Final Modeling Dataset + Change Labels
+
+```
+python -m src.datasets.build_dataset
+```
+
+
+Train Interpretable Linear Model for Change
+
+```
+python -m src.models.train_linear_change
+```
+
+Export model predictions
+
+```
+python -m src.models.predict_and_export --model linear
+```
+
+Build one GeoJSON for the app
+
+```
+python -m src.app.build_app_geojson
+```
+
+Streamlit dashboard
+
+```
+streamlit run src/app/app.py
+```
