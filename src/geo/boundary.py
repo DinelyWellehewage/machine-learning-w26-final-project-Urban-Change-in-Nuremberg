@@ -7,7 +7,7 @@ def get_nuremberg_boundary() -> gpd.GeoDataFrame:
     """
     Fetch Nuremberg city boundary from OpenStreetMap and return as GeoDataFrame in UTM32N.
     """
-    place = "Nürnberg, Bavaria, Germany" 
+    place = "Nürnberg, Bavaria, Germany"
     gdf = ox.geocode_to_gdf(place)
 
     # Dissolve in case multiple geometries are returned
