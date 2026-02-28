@@ -220,3 +220,8 @@ _local_backup_worldcover/
 full dataset/
 cache/
 outputs/
+
+data/processed/
+*.csv
+*.json
+*.geojson
