@@ -209,4 +209,19 @@ __marimo__/
 
 /data
 /cache
-/outputs
+/outputs# macOS
+.DS_Store
+
+# editor
+.vscode/
+
+# local caches / backups
+_local_backup_worldcover/
+full dataset/
+cache/
+outputs/
+
+data/processed/
+*.csv
+*.json
+*.geojson
