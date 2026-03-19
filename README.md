@@ -100,16 +100,18 @@ python -m src.datasets.build_dataset
 ```
 
 
-Train Interpretable Linear Model for Change
+Train Interpretable Linear  & RF Model for Change
 
 ```
 python -m src.models.train_linear_change
+python -m src.models.train_rf_change
 ```
 
 Export model predictions
 
 ```
 python -m src.models.predict_and_export --model linear
+python -m src.models.predict_and_export --model rf
 ```
 
 Build one GeoJSON for the app
