@@ -1,84 +1,74 @@
 import json
 import numpy as np
 import pandas as pd
-import geopandas as gpd
 import streamlit as st
 import pydeck as pdk
 
 DATA_PATH = "outputs/app/app_2020_2021.geojson"
 
-st.set_page_config(
-    page_title="Nuremberg Urban Change (2020→2021)",
-    layout="wide"
-)
-
+st.set_page_config(page_title="Nuremberg Urban Change", layout="wide")
 st.title("Nuremberg Urban Change (2020→2021)")
-st.caption(
-    "Spatial modeling of built-up land-cover change using "
-    "Sentinel-2 features and ESA WorldCover labels."
-)
+st.caption("Change prediction using ESA WorldCover labels and Sentinel-2 features.")
 
-# =========================================================
-# Load GeoJSON
-# =========================================================
 with open(DATA_PATH, "r", encoding="utf-8") as f:
     gj = json.load(f)
 
-# Convert to GeoDataFrame
-gdf = gpd.GeoDataFrame.from_features(gj["features"])
+props = [feat["properties"] for feat in gj["features"]]
+df = pd.DataFrame(props)
 
-# Set CRS if missing (UTM 32N)
-if gdf.crs is None:
-    gdf = gdf.set_crs("EPSG:32632", allow_override=True)
+center_lon = float(pd.to_numeric(df["centroid_lon"], errors="coerce").mean())
+center_lat = float(pd.to_numeric(df["centroid_lat"], errors="coerce").mean())
 
-# Convert to WGS84 for mapping
-gdf = gdf.to_crs("EPSG:4326")
+target_map = {
+    "Built-up change": "d_built",
+    "Vegetation change": "d_veg",
+    "Water change": "d_water"
+}
 
-# Extract properties
-df = pd.DataFrame([feat["properties"] for feat in gj["features"]])
+target_label = st.selectbox("Target", list(target_map.keys()))
+target_key = target_map[target_label]
 
-# Safe check
-if "d_built_true" not in df.columns:
-    st.error("Column 'd_built_true' not found in GeoJSON.")
-    st.write("Available columns:", df.columns)
-    st.stop()
+available_models = ["linear"]
+if f"{target_key}_pred_rf" in df.columns:
+    available_models.append("rf")
 
-# Map center
-center_lon = gdf.geometry.centroid.x.mean()
-center_lat = gdf.geometry.centroid.y.mean()
+model_choice = st.selectbox("Model", available_models)
 
-# =========================================================
-# Model Selection
-# =========================================================
-model_choice = st.selectbox(
-    "Select Model",
-    ["linear", "rf"]
-)
-
-# =========================================================
-# Layer Selection
-# =========================================================
-layer_choice = st.selectbox(
-    "Select Layer",
-    [
-        "d_built_true",
-        f"d_built_pred_{model_choice}",
-        f"abs_error_{model_choice}"
-    ],
+layer_mode = st.selectbox(
+    "Layer",
+    ["Truth", "Prediction", "Absolute Error"],
     index=1
 )
 
-# =========================================================
-# Color Scaling
-# =========================================================
+show_test_only = st.checkbox("Show only test area", value=False)
+
+if layer_mode == "Truth":
+    layer_choice = f"{target_key}_true"
+elif layer_mode == "Prediction":
+    layer_choice = f"{target_key}_pred_{model_choice}"
+else:
+    layer_choice = f"{target_key}_abs_error_{model_choice}"
+
 vals = pd.to_numeric(df[layer_choice], errors="coerce")
+if vals.notna().sum() == 0:
+    st.error(f"No values found for {layer_choice}")
+    st.stop()
 
 vmin = float(np.nanquantile(vals, 0.05))
 vmax = float(np.nanquantile(vals, 0.95))
-
 if vmin == vmax:
     vmin -= 1e-6
     vmax += 1e-6
+
+if show_test_only:
+    split_key = f"split_{model_choice}"
+    filtered = {"type": "FeatureCollection", "features": []}
+    for feat in gj["features"]:
+        if feat["properties"].get(split_key) == "test":
+            filtered["features"].append(feat)
+    data_for_layer = filtered
+else:
+    data_for_layer = gj
 
 get_fill = f"""
 [
@@ -91,23 +81,30 @@ get_fill = f"""
 
 layer = pdk.Layer(
     "GeoJsonLayer",
-    data=gj,
+    data=data_for_layer,
     pickable=True,
     filled=True,
     stroked=True,
     get_fill_color=get_fill,
-    get_line_color=[40, 40, 40, 80],
+    get_line_color=[30, 30, 30, 80],
     line_width_min_pixels=1,
 )
 
 tooltip = {
-    "html": """
-    <b>grid_id:</b> {grid_id}<br/>
-    <b>True Δ built:</b> {d_built_true}<br/>
-    <b>Pred (Linear):</b> {d_built_pred_linear}<br/>
-    <b>Error (Linear):</b> {abs_error_linear}<br/>
-    <b>Pred (RF):</b> {d_built_pred_rf}<br/>
-    <b>Error (RF):</b> {abs_error_rf}<br/>
+    "html": f"""
+    <b>grid_id:</b> {{grid_id}}<br/>
+    <b>Built-up 2020:</b> {{built_up_prop_2020}}<br/>
+    <b>Built-up 2021:</b> {{built_up_prop_2021}}<br/>
+    <b>Veg 2020:</b> {{veg_prop_2020}}<br/>
+    <b>Veg 2021:</b> {{veg_prop_2021}}<br/>
+    <b>Water 2020:</b> {{water_prop_2020}}<br/>
+    <b>Water 2021:</b> {{water_prop_2021}}<br/>
+    <hr/>
+    <b>{target_key} true:</b> {{{target_key}_true}}<br/>
+    <b>{target_key} pred linear:</b> {{{target_key}_pred_linear}}<br/>
+    <b>{target_key} error linear:</b> {{{target_key}_abs_error_linear}}<br/>
+    <b>{target_key} pred rf:</b> {{{target_key}_pred_rf}}<br/>
+    <b>{target_key} error rf:</b> {{{target_key}_abs_error_rf}}<br/>
     """,
     "style": {"backgroundColor": "white", "color": "black"},
 }
@@ -127,44 +124,10 @@ st.pydeck_chart(
     )
 )
 
-# =========================================================
-# Random Forest Analysis Section
-# =========================================================
-if model_choice == "rf":
-
-    st.markdown("## Random Forest Performance")
-
-    RF_METRICS = {
-        "Test R²": 0.2648,
-        "Test MAE": 0.01345,
-        "Sign Accuracy": 0.7619,
-        "False Change Rate": 0.0952
-    }
-
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric("Test R²", f"{RF_METRICS['Test R²']:.3f}")
-    col2.metric("Test MAE", f"{RF_METRICS['Test MAE']:.4f}")
-    col3.metric("Sign Accuracy", f"{RF_METRICS['Sign Accuracy']*100:.1f}%")
-    col4.metric("False Change Rate", f"{RF_METRICS['False Change Rate']*100:.1f}%")
-
-    st.markdown("## Feature Importance")
-
-    try:
-        importance_df = pd.read_csv("outputs/app/rf_feature_importance.csv")
-        top10 = importance_df.head(10)
-        st.bar_chart(top10.set_index("feature")["importance"])
-    except:
-        st.warning("Feature importance file not found.")
-
-# =========================================================
-# Interpretation Section
-# =========================================================
 with st.expander("How to interpret"):
     st.markdown("""
-- **d_built_true**: Observed built-up fraction change (2021 − 2020).
-- **Prediction**: Model estimate using Sentinel-2 features.
-- **Absolute Error**: |Prediction − True|.
-- Spatial holdout ensures realistic generalization.
-- Random Forest captures nonlinear spectral interactions.
+- **Truth** = actual change from ESA WorldCover labels.
+- **Prediction** = model-predicted change from Sentinel-2 features.
+- **Absolute Error** = absolute difference between truth and prediction.
+- The **test area** is the rightmost 25% of the city used for spatial holdout evaluation.
 """)
