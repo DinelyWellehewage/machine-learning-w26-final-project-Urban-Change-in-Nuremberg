@@ -6,9 +6,9 @@ import pydeck as pdk
 
 DATA_PATH = "outputs/app/app_2020_2021.geojson"
 
-st.set_page_config(page_title="Nuremberg Urban Change (2020→2021)", layout="wide")
+st.set_page_config(page_title="Nuremberg Urban Change", layout="wide")
 st.title("Nuremberg Urban Change (2020→2021)")
-st.caption("Grid-based land-cover change modeling using ESA WorldCover labels and Sentinel-2 features.")
+st.caption("Change prediction using ESA WorldCover labels and Sentinel-2 features.")
 
 with open(DATA_PATH, "r", encoding="utf-8") as f:
     gj = json.load(f)
@@ -16,40 +16,60 @@ with open(DATA_PATH, "r", encoding="utf-8") as f:
 props = [feat["properties"] for feat in gj["features"]]
 df = pd.DataFrame(props)
 
-# Center
 center_lon = float(pd.to_numeric(df["centroid_lon"], errors="coerce").mean())
 center_lat = float(pd.to_numeric(df["centroid_lat"], errors="coerce").mean())
 
-model_choice = st.selectbox("Model", ["linear", "rf"] if "d_built_pred_rf" in df.columns else ["linear"])
-layer_choice = st.selectbox(
+target_map = {
+    "Built-up change": "d_built",
+    "Vegetation change": "d_veg",
+    "Water change": "d_water"
+}
+
+target_label = st.selectbox("Target", list(target_map.keys()))
+target_key = target_map[target_label]
+
+available_models = ["linear"]
+if f"{target_key}_pred_rf" in df.columns:
+    available_models.append("rf")
+
+model_choice = st.selectbox("Model", available_models)
+
+layer_mode = st.selectbox(
     "Layer",
-    ["built_up_prop_2020", "built_up_prop_2021", "d_built_true",
-     f"d_built_pred_{model_choice}", f"abs_error_{model_choice}"],
-    index=3
+    ["Truth", "Prediction", "Absolute Error"],
+    index=1
 )
 
-# Numeric values for scaling
+show_test_only = st.checkbox("Show only test area", value=False)
+
+if layer_mode == "Truth":
+    layer_choice = f"{target_key}_true"
+elif layer_mode == "Prediction":
+    layer_choice = f"{target_key}_pred_{model_choice}"
+else:
+    layer_choice = f"{target_key}_abs_error_{model_choice}"
+
 vals = pd.to_numeric(df[layer_choice], errors="coerce")
-vmin = float(np.nanquantile(vals, 0.05)) if np.isfinite(vals).any() else -0.1
-vmax = float(np.nanquantile(vals, 0.95)) if np.isfinite(vals).any() else 0.1
+if vals.notna().sum() == 0:
+    st.error(f"No values found for {layer_choice}")
+    st.stop()
+
+vmin = float(np.nanquantile(vals, 0.05))
+vmax = float(np.nanquantile(vals, 0.95))
 if vmin == vmax:
-    vmin, vmax = (vmin - 1e-6), (vmax + 1e-6)
+    vmin -= 1e-6
+    vmax += 1e-6
 
-show_test_only = st.checkbox("Show only test area (spatial holdout)", value=False)
-
-# Optional filtering by split
 if show_test_only:
-    key = f"split_{model_choice}"
-    # keep features with split == "test"
+    split_key = f"split_{model_choice}"
     filtered = {"type": "FeatureCollection", "features": []}
     for feat in gj["features"]:
-        if feat["properties"].get(key) == "test":
+        if feat["properties"].get(split_key) == "test":
             filtered["features"].append(feat)
     data_for_layer = filtered
 else:
     data_for_layer = gj
 
-# Color mapping (simple red-blue)
 get_fill = f"""
 [
   255 * (properties.{layer_choice} - {vmin}) / ({vmax} - {vmin}),
@@ -71,28 +91,43 @@ layer = pdk.Layer(
 )
 
 tooltip = {
-    "html": """
-    <b>grid_id:</b> {grid_id}<br/>
-    <b>Built-up 2020:</b> {built_up_prop_2020}<br/>
-    <b>Built-up 2021:</b> {built_up_prop_2021}<br/>
-    <b>Δ built (true):</b> {d_built_true}<br/>
-    <b>Δ built (pred linear):</b> {d_built_pred_linear}<br/>
-    <b>Abs error (linear):</b> {abs_error_linear}<br/>
-    <b>Δ built (pred rf):</b> {d_built_pred_rf}<br/>
-    <b>Abs error (rf):</b> {abs_error_rf}<br/>
+    "html": f"""
+    <b>grid_id:</b> {{grid_id}}<br/>
+    <b>Built-up 2020:</b> {{built_up_prop_2020}}<br/>
+    <b>Built-up 2021:</b> {{built_up_prop_2021}}<br/>
+    <b>Veg 2020:</b> {{veg_prop_2020}}<br/>
+    <b>Veg 2021:</b> {{veg_prop_2021}}<br/>
+    <b>Water 2020:</b> {{water_prop_2020}}<br/>
+    <b>Water 2021:</b> {{water_prop_2021}}<br/>
+    <hr/>
+    <b>{target_key} true:</b> {{{target_key}_true}}<br/>
+    <b>{target_key} pred linear:</b> {{{target_key}_pred_linear}}<br/>
+    <b>{target_key} error linear:</b> {{{target_key}_abs_error_linear}}<br/>
+    <b>{target_key} pred rf:</b> {{{target_key}_pred_rf}}<br/>
+    <b>{target_key} error rf:</b> {{{target_key}_abs_error_rf}}<br/>
     """,
     "style": {"backgroundColor": "white", "color": "black"},
 }
 
-view_state = pdk.ViewState(longitude=center_lon, latitude=center_lat, zoom=11.2, pitch=0)
+view_state = pdk.ViewState(
+    longitude=center_lon,
+    latitude=center_lat,
+    zoom=11.2,
+    pitch=0
+)
 
-st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view_state, tooltip=tooltip))
+st.pydeck_chart(
+    pdk.Deck(
+        layers=[layer],
+        initial_view_state=view_state,
+        tooltip=tooltip
+    )
+)
 
 with st.expander("How to interpret"):
     st.markdown("""
-- **built_up_prop_2020/2021**: ESA WorldCover built-up fraction aggregated to 250m grid.
-- **d_built_true**: (2021 − 2020) change in built-up fraction.
-- **d_built_pred_<model>**: predicted change using Sentinel-2 features from both years.
-- **abs_error_<model>**: |prediction − truth|.
-- We evaluate with a **spatial holdout** (east portion of the city).
+- **Truth** = actual change from ESA WorldCover labels.
+- **Prediction** = model-predicted change from Sentinel-2 features.
+- **Absolute Error** = absolute difference between truth and prediction.
+- The **test area** is the rightmost 25% of the city used for spatial holdout evaluation.
 """)
