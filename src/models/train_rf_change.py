@@ -12,11 +12,9 @@ from src.config import DATA_PROCESSED
 def spatial_split(df, holdout_frac=0.25):
     cx_thresh = df["cx"].quantile(1 - holdout_frac)
     cy_thresh = df["cy"].quantile(1 - holdout_frac)
-
     train = df[(df["cx"] < cx_thresh) | (df["cy"] < cy_thresh)].copy()
     test = df[(df["cx"] >= cx_thresh) & (df["cy"] >= cy_thresh)].copy()
     return train, test
-
 
 def sign_accuracy(y_true, y_pred, tol=0.01):
     def sign(x):
@@ -26,10 +24,8 @@ def sign_accuracy(y_true, y_pred, tol=0.01):
 
     return np.mean(np.vectorize(sign)(y_true) == np.vectorize(sign)(y_pred))
 
-
 def false_change_rate(y_true, y_pred, tol=0.01):
     return np.mean((np.abs(y_true) < tol) & (np.abs(y_pred) >= tol))
-
 
 def select_features(df, target):
     all_cols = set(df.columns)
@@ -57,7 +53,6 @@ def select_features(df, target):
 
     return [c for c in preferred if c in all_cols]
 
-
 def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=20):
     preds = []
 
@@ -78,7 +73,6 @@ def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=20):
 
     preds = np.array(preds)
     return preds.std(axis=0).mean()
-
 
 def main():
     df = pd.read_csv(DATA_PROCESSED / "modeling_dataset_2020_2021.csv")
