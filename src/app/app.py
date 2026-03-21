@@ -1,170 +1,194 @@
 import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import geopandas as gpd
-import streamlit as st
 import pydeck as pdk
+import streamlit as st
 
-DATA_PATH = "outputs/app/app_2020_2021.geojson"
-
-st.set_page_config(
-    page_title="Nuremberg Urban Change (2020→2021)",
-    layout="wide"
-)
-
-st.title("Nuremberg Urban Change (2020→2021)")
-st.caption(
-    "Spatial modeling of built-up land-cover change using "
-    "Sentinel-2 features and ESA WorldCover labels."
-)
 
 # =========================================================
-# Load GeoJSON
+# PAGE CONFIG
 # =========================================================
-with open(DATA_PATH, "r", encoding="utf-8") as f:
-    gj = json.load(f)
+st.set_page_config(page_title="Urban Change Dashboard", layout="wide")
 
-# Convert to GeoDataFrame
-gdf = gpd.GeoDataFrame.from_features(gj["features"])
+st.title("🛰️ Urban Change Intelligence Dashboard")
+st.caption("Land-cover change analysis (2020 → 2021)")
 
-# Set CRS if missing (UTM 32N)
-if gdf.crs is None:
-    gdf = gdf.set_crs("EPSG:32632", allow_override=True)
 
-# Convert to WGS84 for mapping
-gdf = gdf.to_crs("EPSG:4326")
+# =========================================================
+# LOAD DATA
+# =========================================================
+DATA_PATH = Path("outputs/app/app_2020_2021.geojson")
 
-# Extract properties
-df = pd.DataFrame([feat["properties"] for feat in gj["features"]])
-
-# Safe check
-if "d_built_true" not in df.columns:
-    st.error("Column 'd_built_true' not found in GeoJSON.")
-    st.write("Available columns:", df.columns)
+if not DATA_PATH.exists():
+    st.error("GeoJSON not found")
     st.stop()
 
-# Map center
+with open(DATA_PATH) as f:
+    gj = json.load(f)
+
+gdf = gpd.GeoDataFrame.from_features(gj["features"])
+
+
+# =========================================================
+# 🚨 SAFE CRS HANDLING (IMPORTANT)
+# =========================================================
+if gdf.crs is None:
+    gdf.set_crs("EPSG:4326", inplace=True)
+
+if gdf.crs.to_string() != "EPSG:4326":
+    gdf = gdf.to_crs("EPSG:4326")
+
+
+# =========================================================
+# BASIC DATAFRAME
+# =========================================================
+df = gdf.drop(columns="geometry", errors="ignore")
+
+if "grid_id" not in df.columns:
+    df["grid_id"] = np.arange(len(df))
+
+
+# =========================================================
+# SIDEBAR
+# =========================================================
+st.sidebar.header("Controls")
+
+targets = [c.replace("_true", "") for c in df.columns if c.endswith("_true")]
+target = st.sidebar.selectbox("Target Variable", targets)
+
+models = [c.replace(f"{target}_pred_", "") for c in df.columns if c.startswith(f"{target}_pred_")]
+model_choice = st.sidebar.selectbox("Model", models)
+
+true_col = f"{target}_true"
+pred_col = f"{target}_pred_{model_choice}"
+
+
+# =========================================================
+# COLOR FUNCTION (SAFE)
+# =========================================================
+def compute_color(val):
+    if pd.isna(val):
+        return [100, 100, 100, 80]
+
+    if val > 0:
+        return [0, 150, 255, 180]   # blue
+    else:
+        return [255, 80, 80, 180]   # red
+
+
+gdf["color"] = gdf[pred_col].apply(compute_color)
+
+
+# =========================================================
+# USE SIMPLE GEOJSON (NO MANUAL BUILD)
+# =========================================================
+geojson_data = json.loads(gdf.to_json())
+
+
+# =========================================================
+# METRICS
+# =========================================================
+y_true = pd.to_numeric(df[true_col], errors="coerce")
+y_pred = pd.to_numeric(df[pred_col], errors="coerce")
+
+mask = (~y_true.isna()) & (~y_pred.isna())
+y_true = y_true[mask]
+y_pred = y_pred[mask]
+
+mae = np.mean(np.abs(y_true - y_pred))
+
+ss_res = np.sum((y_true - y_pred) ** 2)
+ss_tot = np.sum((y_true - np.mean(y_true)) ** 2)
+r2 = 1 - ss_res / ss_tot
+
+
+# =========================================================
+# KPI
+# =========================================================
+st.markdown("## 📊 Key Performance Indicators")
+
+k1, k2 = st.columns(2)
+k1.metric("R²", f"{r2:.3f}")
+k2.metric("MAE", f"{mae:.4f}")
+
+
+# =========================================================
+# 🗺️ MAP (FINAL WORKING VERSION)
+# =========================================================
+st.markdown("## 🗺️ Spatial Change Map")
+
+# 🔥 Center map correctly
 center_lon = gdf.geometry.centroid.x.mean()
 center_lat = gdf.geometry.centroid.y.mean()
-
-# =========================================================
-# Model Selection
-# =========================================================
-model_choice = st.selectbox(
-    "Select Model",
-    ["linear", "rf"]
-)
-
-# =========================================================
-# Layer Selection
-# =========================================================
-layer_choice = st.selectbox(
-    "Select Layer",
-    [
-        "d_built_true",
-        f"d_built_pred_{model_choice}",
-        f"abs_error_{model_choice}"
-    ],
-    index=1
-)
-
-# =========================================================
-# Color Scaling
-# =========================================================
-vals = pd.to_numeric(df[layer_choice], errors="coerce")
-
-vmin = float(np.nanquantile(vals, 0.05))
-vmax = float(np.nanquantile(vals, 0.95))
-
-if vmin == vmax:
-    vmin -= 1e-6
-    vmax += 1e-6
-
-get_fill = f"""
-[
-  255 * (properties.{layer_choice} - {vmin}) / ({vmax} - {vmin}),
-  80,
-  255 * (1 - (properties.{layer_choice} - {vmin}) / ({vmax} - {vmin})),
-  170
-]
-"""
-
-layer = pdk.Layer(
-    "GeoJsonLayer",
-    data=gj,
-    pickable=True,
-    filled=True,
-    stroked=True,
-    get_fill_color=get_fill,
-    get_line_color=[40, 40, 40, 80],
-    line_width_min_pixels=1,
-)
-
-tooltip = {
-    "html": """
-    <b>grid_id:</b> {grid_id}<br/>
-    <b>True Δ built:</b> {d_built_true}<br/>
-    <b>Pred (Linear):</b> {d_built_pred_linear}<br/>
-    <b>Error (Linear):</b> {abs_error_linear}<br/>
-    <b>Pred (RF):</b> {d_built_pred_rf}<br/>
-    <b>Error (RF):</b> {abs_error_rf}<br/>
-    """,
-    "style": {"backgroundColor": "white", "color": "black"},
-}
 
 view_state = pdk.ViewState(
     longitude=center_lon,
     latitude=center_lat,
-    zoom=11.2,
-    pitch=0
+    zoom=11.5
 )
+
+layer = pdk.Layer(
+    "GeoJsonLayer",
+    data=geojson_data,
+    pickable=True,
+    filled=True,
+    stroked=False,
+    get_fill_color="properties.color",
+)
+
+tooltip = {
+    "html": f"""
+    <b>Grid:</b> {{grid_id}}<br/>
+    <b>Value:</b> {{{pred_col}}}
+    """
+}
+
+st.caption("🔵 Increase | 🔴 Decrease")
 
 st.pydeck_chart(
     pdk.Deck(
         layers=[layer],
         initial_view_state=view_state,
-        tooltip=tooltip
-    )
+        tooltip=tooltip,
+        map_style="carto-dark"
+    ),
+    use_container_width=True
 )
 
-# =========================================================
-# Random Forest Analysis Section
-# =========================================================
-if model_choice == "rf":
-
-    st.markdown("## Random Forest Performance")
-
-    RF_METRICS = {
-        "Test R²": 0.2648,
-        "Test MAE": 0.01345,
-        "Sign Accuracy": 0.7619,
-        "False Change Rate": 0.0952
-    }
-
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric("Test R²", f"{RF_METRICS['Test R²']:.3f}")
-    col2.metric("Test MAE", f"{RF_METRICS['Test MAE']:.4f}")
-    col3.metric("Sign Accuracy", f"{RF_METRICS['Sign Accuracy']*100:.1f}%")
-    col4.metric("False Change Rate", f"{RF_METRICS['False Change Rate']*100:.1f}%")
-
-    st.markdown("## Feature Importance")
-
-    try:
-        importance_df = pd.read_csv("outputs/app/rf_feature_importance.csv")
-        top10 = importance_df.head(10)
-        st.bar_chart(top10.set_index("feature")["importance"])
-    except:
-        st.warning("Feature importance file not found.")
 
 # =========================================================
-# Interpretation Section
+# MODEL COMPARISON
 # =========================================================
-with st.expander("How to interpret"):
-    st.markdown("""
-- **d_built_true**: Observed built-up fraction change (2021 − 2020).
-- **Prediction**: Model estimate using Sentinel-2 features.
-- **Absolute Error**: |Prediction − True|.
-- Spatial holdout ensures realistic generalization.
-- Random Forest captures nonlinear spectral interactions.
-""")
+st.markdown("## 📊 Model Analysis")
+
+if f"{target}_pred_rf" in df.columns and f"{target}_pred_linear" in df.columns:
+    mae_rf = np.mean(np.abs(df[true_col] - df[f"{target}_pred_rf"]))
+    mae_lin = np.mean(np.abs(df[true_col] - df[f"{target}_pred_linear"]))
+
+    c1, c2 = st.columns(2)
+    c1.metric("RF MAE", f"{mae_rf:.4f}")
+    c2.metric("Linear MAE", f"{mae_lin:.4f}")
+
+
+# =========================================================
+# DISTRIBUTION
+# =========================================================
+st.markdown("## 📈 Distribution")
+
+vals = pd.to_numeric(df[pred_col], errors="coerce").dropna()
+
+if len(vals) > 0:
+    hist, bins = np.histogram(vals, bins=30)
+    hist_df = pd.DataFrame({"value": bins[:-1], "count": hist}).set_index("value")
+    st.bar_chart(hist_df)
+
+
+# =========================================================
+# DEBUG (REMOVE AFTER WORKING)
+# =========================================================
+with st.expander("🔍 Debug Info"):
+    st.write("Bounds:", gdf.total_bounds)
+    st.write("CRS:", gdf.crs)
