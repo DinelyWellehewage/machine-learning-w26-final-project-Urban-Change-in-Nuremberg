@@ -10,62 +10,58 @@ from src.config import DATA_PROCESSED
 
 
 # =====================================================
-# Spatial Block Split (top-right block as test)
+# Spatial Split
 # =====================================================
 def spatial_split(df, holdout_frac=0.25):
-    """
-    Spatial holdout using centroid coordinates.
-    The top-right block (based on quantiles of cx, cy)
-    is used as the test set.
-    """
     cx_thresh = df["cx"].quantile(1 - holdout_frac)
     cy_thresh = df["cy"].quantile(1 - holdout_frac)
 
     train = df[(df["cx"] < cx_thresh) | (df["cy"] < cy_thresh)].copy()
     test = df[(df["cx"] >= cx_thresh) & (df["cy"] >= cy_thresh)].copy()
 
-    return train, test, (cx_thresh, cy_thresh)
+    return train, test
 
 
 # =====================================================
-# Sign Accuracy
+# Metrics
 # =====================================================
 def sign_accuracy(y_true, y_pred, tol=0.01):
-    """
-    Measures whether direction of change is predicted correctly.
-    Small changes within tolerance are treated as no-change.
-    """
     def sign(x):
         if abs(x) < tol:
             return 0
         return np.sign(x)
 
-    true_sign = np.vectorize(sign)(y_true)
-    pred_sign = np.vectorize(sign)(y_pred)
-
-    return np.mean(true_sign == pred_sign)
+    return np.mean(np.vectorize(sign)(y_true) == np.vectorize(sign)(y_pred))
 
 
-# =====================================================
-# False Change Rate
-# =====================================================
 def false_change_rate(y_true, y_pred, tol=0.01):
-    """
-    Percentage of cells predicted as changing
-    when true change is below tolerance.
-    """
-    false_change = (np.abs(y_true) < tol) & (np.abs(y_pred) >= tol)
-    return np.mean(false_change)
+    return np.mean((np.abs(y_true) < tol) & (np.abs(y_pred) >= tol))
+
+
+# =====================================================
+# ✅ CLEAN FEATURE SELECTION (LESS NOISE)
+# =====================================================
+def select_features(df):
+    base_features = [
+        c for c in df.columns
+        if any(k in c for k in [
+            "NDVI_med",
+            "NDBI_med",
+            "NDWI_med",
+            "_diff"
+        ])
+    ]
+
+    # keep ONLY meaningful spatial info
+    spatial_features = ["dist_center"]
+
+    return base_features + spatial_features
 
 
 # =====================================================
 # Bootstrap Uncertainty
 # =====================================================
-def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=50):
-    """
-    Train multiple RF models on bootstrap samples
-    and compute mean standard deviation of predictions.
-    """
+def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=20):
     preds = []
 
     for _ in range(n_runs):
@@ -73,56 +69,52 @@ def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=50):
 
         model = RandomForestRegressor(
             n_estimators=200,
-            max_depth=None,
-            random_state=None,
+            max_depth=12,
+            min_samples_leaf=5,
+            max_features="sqrt",
             n_jobs=-1
         )
 
         model.fit(X_train[idx], y_train[idx])
         preds.append(model.predict(X_test))
 
-    preds = np.array(preds)
-    std = preds.std(axis=0)
-
-    return std.mean()
+    return np.std(preds, axis=0).mean()
 
 
 # =====================================================
-# Main Training Routine
+# MAIN
 # =====================================================
 def main():
 
     # -------------------------------------------------
-    # Load dataset
+    # Load data
     # -------------------------------------------------
     df = pd.read_csv(DATA_PROCESSED / "modeling_dataset_2020_2021.csv")
     df = df.dropna()
 
-    print("Rows after dropna:", len(df))
+    print("Rows:", len(df))
 
     # -------------------------------------------------
-    # Feature selection
+    # Features
     # -------------------------------------------------
-    feature_cols = [c for c in df.columns if c.startswith(("B", "ND"))]
+    feature_cols = select_features(df)
+    print("Using features:", len(feature_cols))
 
     # -------------------------------------------------
-    # Spatial Split
+    # Split
     # -------------------------------------------------
-    train, test, thresholds = spatial_split(df)
-
-    print("Train size:", len(train))
-    print("Test size:", len(test))
-    print("Spatial thresholds (cx, cy):", thresholds)
+    train, test = spatial_split(df)
+    print("Train:", len(train), "Test:", len(test))
 
     # -------------------------------------------------
-    # Targets to train
+    # Targets
     # -------------------------------------------------
-    targets = ["d_built", "d_veg", "d_water"]
+    targets = ["d_built", "d_veg"]
 
     for target in targets:
 
         print("\n====================================")
-        print(f"=== Random Forest ({target}) ===")
+        print(f"=== RF IMPROVED ({target}) ===")
         print("====================================")
 
         X_train = train[feature_cols].values
@@ -132,24 +124,31 @@ def main():
         y_test = test[target].values
 
         # -------------------------------------------------
-        # Baseline (predict zero change)
+        # Special handling for vegetation (remove noise)
         # -------------------------------------------------
-        baseline_pred = np.zeros_like(y_test)
-        baseline_mae = mean_absolute_error(y_test, baseline_pred)
-
-        print("Baseline MAE (predict 0):", baseline_mae)
+        if target == "d_veg":
+            mask = np.abs(y_train) > 0.01
+            X_train = X_train[mask]
+            y_train = y_train[mask]
 
         # -------------------------------------------------
-        # Train Random Forest
+        # Sample weights (moderate)
+        # -------------------------------------------------
+        weights = 1 + 5 * np.abs(y_train)
+
+        # -------------------------------------------------
+        # SIMPLER + STRONG RF
         # -------------------------------------------------
         model = RandomForestRegressor(
-            n_estimators=300,
-            max_depth=None,
+            n_estimators=400,
+            max_depth=12,
+            min_samples_leaf=5,
+            max_features="sqrt",
             random_state=42,
             n_jobs=-1
         )
 
-        model.fit(X_train, y_train)
+        model.fit(X_train, y_train, sample_weight=weights)
 
         # -------------------------------------------------
         # Predictions
@@ -164,46 +163,44 @@ def main():
         print("Test  MAE:", mean_absolute_error(y_test, y_test_pred))
         print("Train R2 :", r2_score(y_train, y_train_pred))
         print("Test  R2 :", r2_score(y_test, y_test_pred))
-        print("Sign accuracy (test):", sign_accuracy(y_test, y_test_pred))
-        print("False change rate (test):", false_change_rate(y_test, y_test_pred))
+        print("Sign accuracy:", sign_accuracy(y_test, y_test_pred))
+        print("False change rate:", false_change_rate(y_test, y_test_pred))
 
         # -------------------------------------------------
-        # Feature Importance
+        # Feature importance
         # -------------------------------------------------
         importance_df = pd.DataFrame({
             "feature": feature_cols,
             "importance": model.feature_importances_
         }).sort_values("importance", ascending=False)
 
-        print("\nTop 5 feature importances:")
+        print("\nTop features:")
         print(importance_df.head(5))
 
-        # Save feature importance
-        output_dir = Path("outputs/app")
-        output_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = Path("outputs/app")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
         importance_df.to_csv(
-            output_dir / f"rf_feature_importance_{target}.csv",
+            out_dir / f"rf_feature_importance_{target}.csv",
             index=False
         )
 
         # -------------------------------------------------
-        # Bootstrap Uncertainty
+        # Uncertainty
         # -------------------------------------------------
-        print("\nRunning bootstrap (50 runs)...")
-        mean_uncertainty = bootstrap_uncertainty(
-            X_train, y_train, X_test, n_runs=50
-        )
-        print("Mean test uncertainty:", mean_uncertainty)
+        print("\nRunning bootstrap...")
+        unc = bootstrap_uncertainty(X_train, y_train, X_test)
+        print("Mean uncertainty:", unc)
 
         # -------------------------------------------------
-        # Save Model
+        # Save model
         # -------------------------------------------------
         model_dir = Path("models")
         model_dir.mkdir(exist_ok=True)
 
         joblib.dump(model, model_dir / f"rf_model_{target}.joblib")
 
-    print("\nAll Random Forest models trained and saved.")
+    print("\n✅ RF IMPROVED complete")
 
 
 if __name__ == "__main__":
