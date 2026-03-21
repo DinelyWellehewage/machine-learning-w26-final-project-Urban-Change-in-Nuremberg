@@ -1,125 +1,139 @@
-# Project Specification – Mapping Urban Change in Nuremberg
-Machine learning project for Mapping Urban Change in Nuremberg 
+## 🔄 Recent Model Improvements (No Data Leakage Version)
 
-## 1. Study Area
+This update focuses on improving model validity, stability, and real-world performance.
 
-City of Nuremberg, Germany.
+---
 
-## 2. Spatial Unit
+# Removed Data Leakage (Critical Fix)
 
-250m × 250m grid covering the city boundary.  
-Grid is fixed across all years.
+Previous versions mistakenly included label-derived features such as:
 
-## 3. Time Periods
+* `built_up_prop_diff`
+* `veg_prop_diff`
 
-* Year A: 2020  
-* Year B: 2021  
+These directly encode the target values and led to unrealistically high performance (R² ≈ 0.95).
 
-## 4. Labels (from ESA WorldCover)
+✔ These features were **removed**
+✔ Model now uses only **Sentinel-2 derived inputs**
 
-For each grid cell and year:
+👉 Result: Performance is now **realistic and trustworthy**
 
-* built_up proportion  
-* vegetation proportion (merged vegetation classes)  
-* water proportion  
-* other proportion  
+---
 
-Change labels:
+# Improved Feature Engineering
 
-* Δbuilt_up = built_up_2021 − built_up_2020  
-* Δvegetation = vegetation_2021 − vegetation_2020  
-* Δwater = water_2021 − water_2020  
+#### ✅ Sentinel Change Features
 
-## 5. Features (from Sentinel-2)
+* Added spectral difference features:
 
-For each year:
+  * `Bxx_diff`
+  * `NDVI_diff`, `NDBI_diff`, `NDWI_diff`
 
-* Median B02- Blue, B03 - Green, B04 - Red, B08 - NIR, B11  
-* NDVI  -> vegetation health
-* NDBI  → built-up indicator
-* NDWI  -> water presence
-* Valid pixel ratio (cloud/missing proxy)  
+These capture real temporal change signals.
 
-Change modeling approach:  
-We will use concatenated features:  
-[features_2020, features_2021]
+---
 
-## 6. Models
+#### ✅ Spatial Feature
 
-* Model 1 (interpretable): Linear Regression  
-* Model 2 (nonlinear): Random Forest  
+* Added:
 
-## 7. Evaluation Strategy
+  * `dist_center` (distance from city center)
 
-* Spatial holdout (east 25% of city)  
-* Metrics:
+Helps model urban growth patterns.
 
-  * MAE  
-  * R²  
-  * Sign accuracy for change  
-  * False change rate  
+---
 
-## 8. Uncertainty
+#### ✅ Interaction Feature
 
-Bootstrap ensemble (50 runs)
+* Added:
 
-## 9. Interactive Product
+  * `NDVI / NDBI ratio`
 
-Streamlit dashboard with:
+Captures competition between vegetation and built-up areas.
 
-* Map  
-* Time selection  
-* Composition layer  
-* Change layer  
-* Uncertainty overlay  
-* Limitations explanation  
+---
 
+# Feature Selection Optimization
 
-```
-python -m src.geo.run_make_boundary_and_grid
-```
+Reduced noisy inputs by keeping only:
 
-Run for both years to create labels
+* Spectral indices (NDVI, NDBI, NDWI)
+* Change features (`_diff`)
+* Key spatial feature (`dist_center`)
 
-```
-python -m src.labels.run_worldcover_labels --year 2020
-python -m src.labels.run_worldcover_labels --year 2021
+👉 Result: Less noise, better generalization
 
-```
-Run for both years 
+---
 
-```
-python -m src.features.run_sentinel_features --year 2020
-python -m src.features.run_sentinel_features --year 2021
+### 🌲 4. Random Forest Improvements
+
+Model simplified to reduce overfitting:
+
+* `n_estimators = 400`
+* `max_depth = 12`
+* `min_samples_leaf = 5`
+* `max_features = "sqrt"`
+
+👉 Result: Better train–test balance
+
+---
+
+# Training Strategy Improvements
+
+#Sample Weighting
+
+* Increased focus on meaningful changes:
+
+```python
+weights = 1 + 5 * abs(y)
 ```
 
-Build Final Modeling Dataset + Change Labels
+# Vegetation Noise Filtering
 
-```
-python -m src.datasets.build_dataset
-```
+* Removed near-zero changes for vegetation:
 
-
-Train Interpretable Linear Model for Change
-
-```
-python -m src.models.train_linear_change
+```python
+abs(d_veg) > threshold
 ```
 
-Export model predictions
+👉 Result: Improved learning signal
 
-```
-python -m src.models.predict_and_export --model linear
-```
+---
 
-Build one GeoJSON for the app
+# Improved Model Stability
 
-```
-python -m src.app.build_app_geojson
-```
+* Reduced prediction variance (bootstrap uncertainty ↓)
+* More consistent outputs across runs
 
-Streamlit dashboard
+---
 
-```
-streamlit run src/app/app.py
-```
+# Realistic Final Performance
+
+| Target  | R²    | MAE     | Notes              |
+| ------- | ----- | ------- | ------------------ |
+| d_built | ~0.36 | ~0.0127 | Strong performance |
+| d_veg   | ~0.17 | ~0.017  | Harder task        |
+
+---
+
+# Improved Interpretability
+
+Feature importance now reflects real signals:
+
+* Spectral band changes (`B04_diff`, `B03_diff`)
+* Vegetation indices (`NDVI_diff`)
+* Water/moisture (`NDWI_diff`)
+
+✔ No reliance on label-derived features
+
+---
+
+# Summary
+
+This update transforms the model from:
+
+* ❌ Overfitted and invalid
+  to
+* ✅ Valid, stable, and physically meaningful
+
+The pipeline now reflects **real-world machine learning practice** for geospatial change detection.
