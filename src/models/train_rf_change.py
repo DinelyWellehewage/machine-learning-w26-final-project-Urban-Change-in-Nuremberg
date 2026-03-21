@@ -9,22 +9,15 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from src.config import DATA_PROCESSED
 
 
-# =====================================================
-# Spatial Split
-# =====================================================
 def spatial_split(df, holdout_frac=0.25):
     cx_thresh = df["cx"].quantile(1 - holdout_frac)
     cy_thresh = df["cy"].quantile(1 - holdout_frac)
 
     train = df[(df["cx"] < cx_thresh) | (df["cy"] < cy_thresh)].copy()
     test = df[(df["cx"] >= cx_thresh) & (df["cy"] >= cy_thresh)].copy()
-
     return train, test
 
 
-# =====================================================
-# Metrics
-# =====================================================
 def sign_accuracy(y_true, y_pred, tol=0.01):
     def sign(x):
         if abs(x) < tol:
@@ -38,33 +31,37 @@ def false_change_rate(y_true, y_pred, tol=0.01):
     return np.mean((np.abs(y_true) < tol) & (np.abs(y_pred) >= tol))
 
 
-# =====================================================
-# ✅ CLEAN FEATURE SELECTION (LESS NOISE)
-# =====================================================
-def select_features(df):
-    base_features = [
-        c for c in df.columns
-        if any(k in c for k in [
-            "NDVI_med",
-            "NDBI_med",
-            "NDWI_med",
-            "_diff"
-        ])
-    ]
+def select_features(df, target):
+    all_cols = set(df.columns)
 
-    # keep ONLY meaningful spatial info
-    spatial_features = ["dist_center"]
+    if target == "d_built":
+        preferred = [
+            "NDBI_med_2020", "NDBI_med_2021", "NDBI_med_diff",
+            "NDWI_med_2020", "NDWI_med_2021", "NDWI_med_diff",
+            "B02_med_diff", "B03_med_diff", "B04_med_diff",
+            "B08_med_diff", "B11_med_diff",
+            "dist_center",
+            "NDVI_NDBI_ratio_2020", "NDVI_NDBI_ratio_2021", "NDVI_NDBI_ratio_diff",
+        ]
+    elif target == "d_veg":
+        preferred = [
+            "NDVI_med_2020", "NDVI_med_2021", "NDVI_med_diff",
+            "NDWI_med_2020", "NDWI_med_2021", "NDWI_med_diff",
+            "B08_med_2020", "B08_med_2021", "B08_med_diff",
+            "B11_med_2020", "B11_med_2021", "B11_med_diff",
+            "dist_center",
+            "NDVI_NDBI_ratio_2020", "NDVI_NDBI_ratio_2021", "NDVI_NDBI_ratio_diff",
+        ]
+    else:
+        preferred = []
 
-    return base_features + spatial_features
+    return [c for c in preferred if c in all_cols]
 
 
-# =====================================================
-# Bootstrap Uncertainty
-# =====================================================
 def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=20):
     preds = []
 
-    for _ in range(n_runs):
+    for seed in range(n_runs):
         idx = np.random.choice(len(X_train), len(X_train), replace=True)
 
         model = RandomForestRegressor(
@@ -72,77 +69,53 @@ def bootstrap_uncertainty(X_train, y_train, X_test, n_runs=20):
             max_depth=12,
             min_samples_leaf=5,
             max_features="sqrt",
+            random_state=seed,
             n_jobs=-1
         )
 
         model.fit(X_train[idx], y_train[idx])
         preds.append(model.predict(X_test))
 
-    return np.std(preds, axis=0).mean()
+    preds = np.array(preds)
+    return preds.std(axis=0).mean()
 
 
-# =====================================================
-# MAIN
-# =====================================================
 def main():
-
-    # -------------------------------------------------
-    # Load data
-    # -------------------------------------------------
     df = pd.read_csv(DATA_PROCESSED / "modeling_dataset_2020_2021.csv")
     df = df.dropna()
 
     print("Rows:", len(df))
 
-    # -------------------------------------------------
-    # Features
-    # -------------------------------------------------
-    feature_cols = select_features(df)
-    print("Using features:", len(feature_cols))
-
-    # -------------------------------------------------
-    # Split
-    # -------------------------------------------------
     train, test = spatial_split(df)
     print("Train:", len(train), "Test:", len(test))
 
-    # -------------------------------------------------
-    # Targets
-    # -------------------------------------------------
     targets = ["d_built", "d_veg"]
 
     for target in targets:
+        feature_cols = select_features(df, target)
 
         print("\n====================================")
-        print(f"=== RF IMPROVED ({target}) ===")
+        print(f"=== RF TARGET-SPECIFIC ({target}) ===")
         print("====================================")
+        print("Using features:", feature_cols)
 
         X_train = train[feature_cols].values
         y_train = train[target].values
-
         X_test = test[feature_cols].values
         y_test = test[target].values
 
-        # -------------------------------------------------
-        # Special handling for vegetation (remove noise)
-        # -------------------------------------------------
         if target == "d_veg":
-            mask = np.abs(y_train) > 0.01
+            mask = np.abs(y_train) > 0.005
             X_train = X_train[mask]
             y_train = y_train[mask]
 
-        # -------------------------------------------------
-        # Sample weights (moderate)
-        # -------------------------------------------------
-        weights = 1 + 5 * np.abs(y_train)
+        weights = 1 + 4 * np.abs(y_train)
 
-        # -------------------------------------------------
-        # SIMPLER + STRONG RF
-        # -------------------------------------------------
         model = RandomForestRegressor(
-            n_estimators=400,
+            n_estimators=500,
             max_depth=12,
             min_samples_leaf=5,
+            min_samples_split=10,
             max_features="sqrt",
             random_state=42,
             n_jobs=-1
@@ -150,15 +123,9 @@ def main():
 
         model.fit(X_train, y_train, sample_weight=weights)
 
-        # -------------------------------------------------
-        # Predictions
-        # -------------------------------------------------
         y_train_pred = model.predict(X_train)
         y_test_pred = model.predict(X_test)
 
-        # -------------------------------------------------
-        # Metrics
-        # -------------------------------------------------
         print("Train MAE:", mean_absolute_error(y_train, y_train_pred))
         print("Test  MAE:", mean_absolute_error(y_test, y_test_pred))
         print("Train R2 :", r2_score(y_train, y_train_pred))
@@ -166,9 +133,6 @@ def main():
         print("Sign accuracy:", sign_accuracy(y_test, y_test_pred))
         print("False change rate:", false_change_rate(y_test, y_test_pred))
 
-        # -------------------------------------------------
-        # Feature importance
-        # -------------------------------------------------
         importance_df = pd.DataFrame({
             "feature": feature_cols,
             "importance": model.feature_importances_
@@ -179,28 +143,17 @@ def main():
 
         out_dir = Path("outputs/app")
         out_dir.mkdir(parents=True, exist_ok=True)
+        importance_df.to_csv(out_dir / f"rf_feature_importance_{target}.csv", index=False)
 
-        importance_df.to_csv(
-            out_dir / f"rf_feature_importance_{target}.csv",
-            index=False
-        )
-
-        # -------------------------------------------------
-        # Uncertainty
-        # -------------------------------------------------
         print("\nRunning bootstrap...")
         unc = bootstrap_uncertainty(X_train, y_train, X_test)
         print("Mean uncertainty:", unc)
 
-        # -------------------------------------------------
-        # Save model
-        # -------------------------------------------------
         model_dir = Path("models")
         model_dir.mkdir(exist_ok=True)
-
         joblib.dump(model, model_dir / f"rf_model_{target}.joblib")
 
-    print("\n✅ RF IMPROVED complete")
+    print("\nRF target-specific training complete.")
 
 
 if __name__ == "__main__":
