@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -14,6 +13,22 @@ import streamlit as st
 # =========================================================
 st.set_page_config(page_title="Urban Change Dashboard", layout="wide")
 
+# 🔥 FULL WIDTH FIX
+st.markdown("""
+<style>
+.block-container {
+    max-width: 100% !important;
+    padding-top: 1rem;
+    padding-left: 2rem;
+    padding-right: 2rem;
+}
+</style>
+""", unsafe_allow_html=True)
+
+
+# =========================================================
+# HEADER
+# =========================================================
 st.title("🛰️ Urban Change Intelligence Dashboard")
 st.caption("Land-cover change analysis (2020 → 2021)")
 
@@ -34,7 +49,7 @@ gdf = gpd.GeoDataFrame.from_features(gj["features"])
 
 
 # =========================================================
-# 🚨 SAFE CRS HANDLING (IMPORTANT)
+# CRS HANDLING
 # =========================================================
 if gdf.crs is None:
     gdf.set_crs("EPSG:4326", inplace=True)
@@ -44,7 +59,7 @@ if gdf.crs.to_string() != "EPSG:4326":
 
 
 # =========================================================
-# BASIC DATAFRAME
+# DATAFRAME
 # =========================================================
 df = gdf.drop(columns="geometry", errors="ignore")
 
@@ -60,7 +75,11 @@ st.sidebar.header("Controls")
 targets = [c.replace("_true", "") for c in df.columns if c.endswith("_true")]
 target = st.sidebar.selectbox("Target Variable", targets)
 
-models = [c.replace(f"{target}_pred_", "") for c in df.columns if c.startswith(f"{target}_pred_")]
+models = list(set(
+    c.split(f"{target}_pred_")[1]
+    for c in df.columns
+    if c.startswith(f"{target}_pred_")
+))
 model_choice = st.sidebar.selectbox("Model", models)
 
 true_col = f"{target}_true"
@@ -68,29 +87,100 @@ pred_col = f"{target}_pred_{model_choice}"
 
 
 # =========================================================
-# COLOR FUNCTION (SAFE)
+# 🗺️ MAP (PURE RED / BLUE)
 # =========================================================
-def compute_color(val):
-    if pd.isna(val):
-        return [100, 100, 100, 80]
+st.markdown("## 🗺️ Spatial Change Map")
 
-    if val > 0:
-        return [0, 150, 255, 180]   # blue
-    else:
-        return [255, 80, 80, 180]   # red
+vals = pd.to_numeric(df[pred_col], errors="coerce")
 
+vmin = float(np.nanquantile(vals, 0.05))  # negative
+vmax = float(np.nanquantile(vals, 0.95))  # positive
 
-gdf["color"] = gdf[pred_col].apply(compute_color)
+if vmin == vmax:
+    vmin -= 1e-6
+    vmax += 1e-6
+
+# 🔥 PURE RED / BLUE (NO GREEN)
+get_fill = f"""
+[
+  properties.{pred_col} < 0
+    ? 255 * (-properties.{pred_col} / {abs(vmin)})
+    : 0,
+  0,
+  properties.{pred_col} > 0
+    ? 255 * (properties.{pred_col} / {vmax})
+    : 0,
+  200
+]
+"""
+
+# Center map
+center_lon = gdf.geometry.centroid.x.mean()
+center_lat = gdf.geometry.centroid.y.mean()
+
+view_state = pdk.ViewState(
+    longitude=center_lon,
+    latitude=center_lat,
+    zoom=12.5,
+)
+
+layer = pdk.Layer(
+    "GeoJsonLayer",
+    data=gj,
+    pickable=True,
+    filled=True,
+    stroked=False,
+    get_fill_color=get_fill,
+)
+
+tooltip = {
+    "html": f"""
+    <b>Grid:</b> {{grid_id}}<br/>
+    <b>{target} true:</b> {{{true_col}}}<br/>
+    <b>{target} pred ({model_choice}):</b> {{{pred_col}}}
+    """,
+    "style": {"backgroundColor": "white", "color": "black"},
+}
+
+# 🔥 BIG MAP
+st.pydeck_chart(
+    pdk.Deck(
+        layers=[layer],
+        initial_view_state=view_state,
+        tooltip=tooltip,
+        map_style="mapbox://styles/mapbox/light-v10"
+    ),
+    use_container_width=True,
+    height=850
+)
 
 
 # =========================================================
-# USE SIMPLE GEOJSON (NO MANUAL BUILD)
+# 🎨 LEGEND (MATCHES COLORS)
 # =========================================================
-geojson_data = json.loads(gdf.to_json())
+st.markdown("""
+<div style="display: flex; gap: 40px; align-items: center; margin-top: 10px;">
+
+<div style="display: flex; align-items: center; gap: 8px;">
+    <div style="width: 14px; height: 14px; background-color: #1f77b4; border-radius: 50%;"></div>
+    <span style="color: white;">Increase (Blue)</span>
+</div>
+
+<div style="display: flex; align-items: center; gap: 8px;">
+    <div style="width: 14px; height: 14px; background-color: #d62728; border-radius: 50%;"></div>
+    <span style="color: white;">Decrease (Red)</span>
+</div>
+
+<div style="margin-left: 20px; color: gray;">
+    Intensity = magnitude of change
+</div>
+
+</div>
+""", unsafe_allow_html=True)
 
 
 # =========================================================
-# METRICS
+# 📊 METRICS
 # =========================================================
 y_true = pd.to_numeric(df[true_col], errors="coerce")
 y_pred = pd.to_numeric(df[pred_col], errors="coerce")
@@ -105,63 +195,15 @@ ss_res = np.sum((y_true - y_pred) ** 2)
 ss_tot = np.sum((y_true - np.mean(y_true)) ** 2)
 r2 = 1 - ss_res / ss_tot
 
-
-# =========================================================
-# KPI
-# =========================================================
 st.markdown("## 📊 Key Performance Indicators")
 
-k1, k2 = st.columns(2)
-k1.metric("R²", f"{r2:.3f}")
-k2.metric("MAE", f"{mae:.4f}")
+c1, c2 = st.columns(2)
+c1.metric("R²", f"{r2:.3f}")
+c2.metric("MAE", f"{mae:.4f}")
 
 
 # =========================================================
-# 🗺️ MAP (FINAL WORKING VERSION)
-# =========================================================
-st.markdown("## 🗺️ Spatial Change Map")
-
-# 🔥 Center map correctly
-center_lon = gdf.geometry.centroid.x.mean()
-center_lat = gdf.geometry.centroid.y.mean()
-
-view_state = pdk.ViewState(
-    longitude=center_lon,
-    latitude=center_lat,
-    zoom=11.5
-)
-
-layer = pdk.Layer(
-    "GeoJsonLayer",
-    data=geojson_data,
-    pickable=True,
-    filled=True,
-    stroked=False,
-    get_fill_color="properties.color",
-)
-
-tooltip = {
-    "html": f"""
-    <b>Grid:</b> {{grid_id}}<br/>
-    <b>Value:</b> {{{pred_col}}}
-    """
-}
-
-st.caption("🔵 Increase | 🔴 Decrease")
-
-st.pydeck_chart(
-    pdk.Deck(
-        layers=[layer],
-        initial_view_state=view_state,
-        tooltip=tooltip,
-        map_style="carto-dark"
-    ),
-    use_container_width=True
-)
-
-
-# =========================================================
-# MODEL COMPARISON
+# MODEL ANALYSIS
 # =========================================================
 st.markdown("## 📊 Model Analysis")
 
@@ -188,8 +230,9 @@ if len(vals) > 0:
 
 
 # =========================================================
-# DEBUG (REMOVE AFTER WORKING)
+# DEBUG
 # =========================================================
 with st.expander("🔍 Debug Info"):
+    st.write("Columns:", df.columns.tolist())
     st.write("Bounds:", gdf.total_bounds)
     st.write("CRS:", gdf.crs)
