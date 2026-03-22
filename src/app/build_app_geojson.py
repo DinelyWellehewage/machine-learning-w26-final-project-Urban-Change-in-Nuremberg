@@ -16,7 +16,8 @@ def main():
     lab20 = gpd.read_file(DATA_PROCESSED / "labels_worldcover_2020.geojson").drop(columns="geometry")
     lab21 = gpd.read_file(DATA_PROCESSED / "labels_worldcover_2021.geojson").drop(columns="geometry")
 
-    g = grid.merge(lab20, on="grid_id", how="left").merge(lab21, on="grid_id", how="left")
+    g = grid.merge(lab20, on="grid_id", how="inner").merge(lab21, on="grid_id", how="inner")
+
 
     g["d_built_true"] = g["built_up_prop_2021"] - g["built_up_prop_2020"]
     g["d_veg_true"] = g["veg_prop_2021"] - g["veg_prop_2020"]
