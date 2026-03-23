@@ -9,9 +9,11 @@ def main():
     ensure_dirs()
     APP_OUT.mkdir(parents=True, exist_ok=True)
 
-    grid = gpd.read_file(DATA_PROCESSED / "grid_250m_utm.geojson").to_crs(CRS_WGS84)
-    grid["centroid_lon"] = grid.geometry.centroid.x
-    grid["centroid_lat"] = grid.geometry.centroid.y
+    grid = gpd.read_file(DATA_PROCESSED / "grid_250m_utm.geojson")
+    grid_wgs = grid.to_crs(CRS_WGS84)
+    grid_wgs["centroid_lon"] = grid_wgs.geometry.centroid.x
+    grid_wgs["centroid_lat"] = grid_wgs.geometry.centroid.y
+    grid = grid_wgs
 
     lab20 = gpd.read_file(DATA_PROCESSED / "labels_worldcover_2020.geojson").drop(columns="geometry")
     lab21 = gpd.read_file(DATA_PROCESSED / "labels_worldcover_2021.geojson").drop(columns="geometry")
@@ -25,17 +27,26 @@ def main():
     pred_lin = pd.read_csv(APP_OUT / "preds_linear.csv")
     pred_lin = pred_lin[[
         "grid_id", "split",
-        "d_built_pred", "d_built_abs_error",
-        "d_veg_pred", "d_veg_abs_error",
-        "d_water_pred", "d_water_abs_error"
+        "d_built_pred", "d_built_uncertainty", "d_built_abs_error",
+        "d_veg_pred", "d_veg_uncertainty", "d_veg_abs_error",
+        "d_water_pred", "d_water_uncertainty", "d_water_abs_error",
+        "built_up_prop_2021_pred",
+        "veg_prop_2021_pred",
+        "water_prop_2021_pred",
     ]].rename(columns={
         "split": "split_linear",
         "d_built_pred": "d_built_pred_linear",
+        "d_built_uncertainty": "d_built_uncertainty_linear",
         "d_built_abs_error": "d_built_abs_error_linear",
         "d_veg_pred": "d_veg_pred_linear",
+        "d_veg_uncertainty": "d_veg_uncertainty_linear",
         "d_veg_abs_error": "d_veg_abs_error_linear",
         "d_water_pred": "d_water_pred_linear",
+        "d_water_uncertainty": "d_water_uncertainty_linear",
         "d_water_abs_error": "d_water_abs_error_linear",
+        "built_up_prop_2021_pred": "built_up_prop_2021_pred_linear",
+        "veg_prop_2021_pred": "veg_prop_2021_pred_linear",
+        "water_prop_2021_pred": "water_prop_2021_pred_linear",
     })
 
     g = g.merge(pred_lin, on="grid_id", how="left")
@@ -45,17 +56,26 @@ def main():
         pred_rf = pd.read_csv(rf_path)
         pred_rf = pred_rf[[
             "grid_id", "split",
-            "d_built_pred", "d_built_abs_error",
-            "d_veg_pred", "d_veg_abs_error",
-            "d_water_pred", "d_water_abs_error"
+            "d_built_pred", "d_built_uncertainty", "d_built_abs_error",
+            "d_veg_pred", "d_veg_uncertainty", "d_veg_abs_error",
+            "d_water_pred", "d_water_uncertainty", "d_water_abs_error",
+            "built_up_prop_2021_pred",
+            "veg_prop_2021_pred",
+            "water_prop_2021_pred",
         ]].rename(columns={
             "split": "split_rf",
             "d_built_pred": "d_built_pred_rf",
+            "d_built_uncertainty": "d_built_uncertainty_rf",
             "d_built_abs_error": "d_built_abs_error_rf",
             "d_veg_pred": "d_veg_pred_rf",
+            "d_veg_uncertainty": "d_veg_uncertainty_rf",
             "d_veg_abs_error": "d_veg_abs_error_rf",
             "d_water_pred": "d_water_pred_rf",
+            "d_water_uncertainty": "d_water_uncertainty_rf",
             "d_water_abs_error": "d_water_abs_error_rf",
+            "built_up_prop_2021_pred": "built_up_prop_2021_pred_rf",
+            "veg_prop_2021_pred": "veg_prop_2021_pred_rf",
+            "water_prop_2021_pred": "water_prop_2021_pred_rf",
         })
         g = g.merge(pred_rf, on="grid_id", how="left")
 

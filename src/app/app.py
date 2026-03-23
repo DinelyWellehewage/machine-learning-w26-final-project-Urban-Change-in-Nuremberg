@@ -18,6 +18,25 @@ def sign_accuracy(y_true, y_pred, tol=0.01):
     return float(np.mean(true_sign == pred_sign))
 
 
+def false_change_rate(y_true, y_pred, tol=0.01):
+    true_change = np.abs(y_true) > tol
+    pred_change = np.abs(y_pred) > tol
+
+    n_no_change = np.sum(true_change == 0)
+    n_change = np.sum(true_change == 1)
+
+    false_pos = (
+        np.sum((pred_change == 1) & (true_change == 0)) / n_no_change
+        if n_no_change > 0 else 0.0
+    )
+    false_neg = (
+        np.sum((pred_change == 0) & (true_change == 1)) / n_change
+        if n_change > 0 else 0.0
+    )
+
+    return float(false_pos), float(false_neg)
+
+
 def filter_geojson_by_split(gj, split_key=None, split_value=None):
     if split_key is None or split_value is None:
         return gj
@@ -29,7 +48,6 @@ def filter_geojson_by_split(gj, split_key=None, split_value=None):
     return filtered
 
 
-# ✅ FIXED: no abs(), no functions → deck.gl safe
 def make_diverging_fill_color_expr(layer_choice, vmax_abs):
     return f"""
     [
@@ -72,19 +90,9 @@ def make_deck(data, layer_choice, vmax_abs, center_lon, center_lat, tooltip):
     )
 
 
-# -------------------------
-# PAGE SETUP
-# -------------------------
-
 st.set_page_config(page_title="Nuremberg Urban Change Explorer", layout="wide")
 st.title("Nuremberg Urban Change (2020→2021)")
-st.caption(
-    "Change prediction using ESA WorldCover labels and Sentinel-2 features."
-)
-
-# -------------------------
-# LOAD DATA
-# -------------------------
+st.caption("Change prediction using ESA WorldCover labels and Sentinel-2 features.")
 
 with open(DATA_PATH, "r", encoding="utf-8") as f:
     gj = json.load(f)
@@ -95,10 +103,6 @@ df = pd.DataFrame(props)
 center_lon = float(pd.to_numeric(df["centroid_lon"], errors="coerce").mean())
 center_lat = float(pd.to_numeric(df["centroid_lat"], errors="coerce").mean())
 
-# -------------------------
-# SELECTORS
-# -------------------------
-
 target_map = {
     "Built-up change": "d_built",
     "Vegetation change": "d_veg",
@@ -108,30 +112,30 @@ target_map = {
 target_explanations = {
     "d_built": "Positive values mean built-up area increased. Negative values mean built-up area decreased.",
     "d_veg": "Positive values mean vegetation increased. Negative values mean vegetation decreased.",
-    "d_water": "Positive values mean water area increased. Negative values mean water area decreased.",
+    "d_water": "Positive values mean water area increased. Negative values mean water decreased.",
 }
 
-target_label = st.selectbox("Target", list(target_map.keys()))
+st.sidebar.header("Controls")
+
+target_label = st.sidebar.selectbox("Target", list(target_map.keys()))
 target_key = target_map[target_label]
 
 available_models = ["linear"]
 if f"{target_key}_pred_rf" in df.columns:
     available_models.append("rf")
 
-model_choice = st.selectbox("Model", available_models)
-show_test_only = st.checkbox("Show only test area", value=False)
+model_choice = st.sidebar.selectbox("Model", available_models)
+show_test_only = st.sidebar.checkbox("Show only test area", value=False)
 
-st.caption(target_explanations[target_key])
-
-# -------------------------
-# DATA PREP
-# -------------------------
+st.sidebar.markdown("### Target explanation")
+st.sidebar.caption(target_explanations[target_key])
 
 truth_col = f"{target_key}_true"
 pred_col = f"{target_key}_pred_{model_choice}"
 error_col = f"{target_key}_abs_error_{model_choice}"
+uncertainty_col = f"{target_key}_uncertainty_{model_choice}"
 
-required_cols = [truth_col, pred_col, error_col]
+required_cols = [truth_col, pred_col, error_col, uncertainty_col]
 missing_cols = [c for c in required_cols if c not in df.columns]
 if missing_cols:
     st.error(f"Missing required columns: {missing_cols}")
@@ -147,6 +151,7 @@ else:
 truth_vals = pd.to_numeric(df_view[truth_col], errors="coerce")
 pred_vals = pd.to_numeric(df_view[pred_col], errors="coerce")
 error_vals = pd.to_numeric(df_view[error_col], errors="coerce")
+uncertainty_vals = pd.to_numeric(df_view[uncertainty_col], errors="coerce")
 
 combined_vals = pd.concat([truth_vals, pred_vals], axis=0)
 vmax_abs = float(np.nanquantile(np.abs(combined_vals), 0.95))
@@ -157,27 +162,27 @@ error_vmax = float(np.nanquantile(error_vals, 0.95))
 if error_vmax == 0:
     error_vmax = 1e-6
 
-valid_mask = truth_vals.notna() & pred_vals.notna()
+uncertainty_vmax = float(np.nanquantile(uncertainty_vals, 0.8))
+if uncertainty_vmax == 0:
+    uncertainty_vmax = 1e-6
+
+valid_mask = truth_vals.notna() & pred_vals.notna() & uncertainty_vals.notna()
 y_true = truth_vals[valid_mask].to_numpy()
 y_pred = pred_vals[valid_mask].to_numpy()
 
 mae = float(np.mean(np.abs(y_true - y_pred)))
 sign_acc = sign_accuracy(y_true, y_pred)
+fp_rate, fn_rate = false_change_rate(y_true, y_pred)
 
 model_label = "Ridge" if model_choice == "linear" else "Random Forest"
 
-# -------------------------
-# METRICS
-# -------------------------
-
-m1, m2, m3 = st.columns(3)
+m1, m2, m3, m4, m5, m6 = st.columns(6)
 m1.metric("Model", model_label)
 m2.metric("MAE", f"{mae:.4f}")
 m3.metric("Sign accuracy", f"{sign_acc:.3f}")
-
-# -------------------------
-# LEGEND + EXPLANATION
-# -------------------------
+m4.metric("False + rate", f"{fp_rate:.3f}")
+m5.metric("False - rate", f"{fn_rate:.3f}")
+m6.metric("Mean uncertainty", f"{float(np.nanmean(uncertainty_vals)):.4f}")
 
 st.markdown(
     """
@@ -208,9 +213,17 @@ st.info(
 """
 )
 
-# -------------------------
-# MAPS
-# -------------------------
+st.info(
+    """
+**Change Detection Metrics**
+- False positive = model predicts change where there is no real change
+- False negative = model misses real change
+- Lower values are better
+
+Low false positive and false negative rates indicate better change detection.
+However, even with low error rates, predictions may still be unreliable in high-uncertainty regions.
+"""
+)
 
 if target_key == "d_built":
     base_2020 = "built_up_prop_2020"
@@ -235,6 +248,7 @@ tooltip = {
     <b>{target_key} true:</b> {{{truth_col}}}<br/>
     <b>{target_key} pred:</b> {{{pred_col}}}<br/>
     <b>abs error:</b> {{{error_col}}}<br/>
+    <b>uncertainty:</b> {{{uncertainty_col}}}<br/>
     """,
     "style": {"backgroundColor": "white", "color": "black"},
 }
@@ -246,9 +260,7 @@ col1, col2 = st.columns(2)
 with col1:
     st.markdown("**Truth**")
     st.pydeck_chart(
-        make_deck(
-            gj_view, truth_col, vmax_abs, center_lon, center_lat, tooltip
-        ),
+        make_deck(gj_view, truth_col, vmax_abs, center_lon, center_lat, tooltip),
         use_container_width=True,
     )
 
@@ -272,11 +284,6 @@ st.markdown(
 """,
     unsafe_allow_html=True,
 )
-
-
-# -------------------------
-# ERROR MAP
-# -------------------------
 
 st.subheader("Error Map")
 
@@ -330,6 +337,62 @@ st.pydeck_chart(
     pdk.Deck(
         layers=[error_layer],
         initial_view_state=error_view,
+        tooltip=tooltip,
+    ),
+    use_container_width=True,
+)
+
+st.subheader("Uncertainty Map")
+
+st.info(
+    """
+**Uncertainty Information**
+- Uncertainty is estimated with a bootstrap ensemble
+- Low uncertainty = model predictions were stable across resampled training sets
+- High uncertainty = model predictions varied a lot, so the prediction is less reliable
+"""
+)
+
+st.markdown(
+    """
+<div style="padding:10px; border:1px solid #444; border-radius:8px; margin-bottom:12px;">
+<b>Uncertainty legend</b><br>
+<span style="color:#e6f2ff;">■</span> Low uncertainty<br>
+<span style="color:#66b3ff;">■</span> Medium uncertainty<br>
+<span style="color:#003d99;">■</span> High uncertainty
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+uncertainty_fill = f"""
+[
+  0,
+  61 + 150 * (1 - (properties.{uncertainty_col} / {uncertainty_vmax})),
+  153 + 102 * (1 - (properties.{uncertainty_col} / {uncertainty_vmax})),
+  180
+]
+"""
+
+uncertainty_layer = pdk.Layer(
+    "GeoJsonLayer",
+    data=gj_view,
+    pickable=True,
+    filled=True,
+    stroked=True,
+    get_fill_color=uncertainty_fill,
+)
+
+uncertainty_view = pdk.ViewState(
+    longitude=center_lon,
+    latitude=center_lat,
+    zoom=11.2,
+)
+
+st.pydeck_chart(
+    pdk.Deck(
+        layers=[uncertainty_layer],
+        initial_view_state=uncertainty_view,
         tooltip=tooltip,
     ),
     use_container_width=True,
