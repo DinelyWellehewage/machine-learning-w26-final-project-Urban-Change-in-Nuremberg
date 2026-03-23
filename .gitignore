@@ -225,3 +225,4 @@ data/processed/
 *.csv
 *.json
 *.geojson
+experiments/
