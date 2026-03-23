@@ -213,9 +213,25 @@ st.info(
 # MAPS
 # -------------------------
 
+if target_key == "d_built":
+    base_2020 = "built_up_prop_2020"
+    base_2021 = "built_up_prop_2021"
+    base_label = "Built-up"
+elif target_key == "d_veg":
+    base_2020 = "veg_prop_2020"
+    base_2021 = "veg_prop_2021"
+    base_label = "Vegetation"
+else:
+    base_2020 = "water_prop_2020"
+    base_2021 = "water_prop_2021"
+    base_label = "Water"
+
 tooltip = {
     "html": f"""
     <b>grid_id:</b> {{grid_id}}<br/>
+    <hr/>
+    <b>{base_label} 2020:</b> {{{base_2020}}}<br/>
+    <b>{base_label} 2021:</b> {{{base_2021}}}<br/>
     <hr/>
     <b>{target_key} true:</b> {{{truth_col}}}<br/>
     <b>{target_key} pred:</b> {{{pred_col}}}<br/>
@@ -263,7 +279,7 @@ st.markdown(
 # ERROR MAP
 # -------------------------
 
-st.subheader("Where the Model Makes Mistakes")
+st.subheader("Error Map")
 
 st.markdown(
     """
@@ -279,7 +295,7 @@ st.markdown(
 
 st.info(
     """
-**How to read the error map**
+**Error Map Information**
 - Shows how wrong the model is
 - Darker = bigger mistake
 - Lighter = smaller mistake
