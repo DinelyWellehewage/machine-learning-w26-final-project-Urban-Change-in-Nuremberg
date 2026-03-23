@@ -204,6 +204,39 @@ def safe_quantile(series, q, fallback=1e-6, abs_values=False):
     return fallback if out == 0 else out
 
 
+def describe_feature_name(name):
+    mapping = {
+        "built_up_prop_2020": "Observed built-up share in 2020 baseline",
+        "veg_prop_2020": "Observed vegetation share in 2020 baseline",
+        "water_prop_2020": "Observed water share in 2020 baseline",
+        "NDVI_med_2020": "Vegetation index in 2020",
+        "NDVI_med_2021": "Vegetation index in 2021",
+        "NDVI_med_delta": "Change in vegetation index from 2020 to 2021",
+        "NDWI_med_2020": "Water/moisture index in 2020",
+        "NDWI_med_2021": "Water/moisture index in 2021",
+        "NDWI_med_delta": "Change in water/moisture index from 2020 to 2021",
+        "B02_med_2020": "Blue band reflectance in 2020",
+        "B02_med_2021": "Blue band reflectance in 2021",
+        "B02_med_delta": "Change in blue band reflectance",
+        "B03_med_2020": "Green band reflectance in 2020",
+        "B03_med_2021": "Green band reflectance in 2021",
+        "B03_med_delta": "Change in green band reflectance",
+        "B04_med_2020": "Red band reflectance in 2020",
+        "B04_med_2021": "Red band reflectance in 2021",
+        "B04_med_delta": "Change in red band reflectance",
+        "B08_med_2020": "Near-infrared reflectance in 2020",
+        "B08_med_2021": "Near-infrared reflectance in 2021",
+        "B08_med_delta": "Change in near-infrared reflectance",
+        "B11_med_2020": "Short-wave infrared 1 reflectance in 2020",
+        "B11_med_2021": "Short-wave infrared 1 reflectance in 2021",
+        "B11_med_delta": "Change in short-wave infrared 1 reflectance",
+        "B12_med_2020": "Short-wave infrared 2 reflectance in 2020",
+        "B12_med_2021": "Short-wave infrared 2 reflectance in 2021",
+        "B12_med_delta": "Change in short-wave infrared 2 reflectance",
+    }
+    return mapping.get(name, name.replace("_", " "))
+
+
 def render_top_features(importance_df_art, target_key, model_choice):
     if importance_df_art is None:
         return
@@ -218,11 +251,18 @@ def render_top_features(importance_df_art, target_key, model_choice):
     if model_choice == "linear":
         feat_df["abs_importance"] = feat_df["importance"].abs()
         feat_df = feat_df.sort_values("abs_importance", ascending=False).head(10)
+        st.caption("For Ridge, larger absolute values indicate stronger relationships with predicted change.")
     else:
         feat_df = feat_df.sort_values("importance", ascending=False).head(10)
+        st.caption("For Random Forest, larger importance values indicate stronger contribution to predictions.")
+
+    feat_df["description"] = feat_df["feature"].apply(describe_feature_name)
+
+    table_df = feat_df[["feature", "description", "importance"]].copy()
+    table_df["importance"] = table_df["importance"].round(4)
 
     st.dataframe(
-        feat_df[["feature", "importance"]].reset_index(drop=True),
+        table_df.reset_index(drop=True),
         use_container_width=True,
     )
 
