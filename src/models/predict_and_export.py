@@ -1,28 +1,26 @@
 import numpy as np
 import pandas as pd
 
-from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import RidgeCV
 from sklearn.ensemble import RandomForestRegressor
 
 from src.config import DATA_PROCESSED, APP_OUT
 from src.utils_dirs import ensure_dirs
+from src.models.features import prepare_features
 
 
 def spatial_threshold(df, holdout_frac=0.25):
     return df["cx"].quantile(1 - holdout_frac)
 
 
-def get_s2_feature_cols(df):
-    return [
-        c for c in df.columns
-        if (c.startswith("B") or c.startswith("ND"))
-        and (c.endswith("_2020") or c.endswith("_2021"))
-    ]
-
-
 def build_model(model_name):
     if model_name == "linear":
-        return LinearRegression()
+        return Pipeline([
+            ("scaler", StandardScaler()),
+            ("ridge", RidgeCV(alphas=np.logspace(-3, 3, 20)))
+        ])
     elif model_name == "rf":
         return RandomForestRegressor(
             n_estimators=300,
@@ -40,18 +38,18 @@ def main(model_name="linear"):
     ensure_dirs()
     APP_OUT.mkdir(parents=True, exist_ok=True)
 
-    df = pd.read_csv(DATA_PROCESSED / "modeling_dataset_2020_2021.csv").dropna().copy()
+    df = pd.read_csv(DATA_PROCESSED / "modeling_dataset_2020_2021.csv")
+    df, feature_cols = prepare_features(df)
 
-    feature_cols = get_s2_feature_cols(df)
+    targets = ["d_built", "d_veg", "d_water"]
+    df = df.dropna(subset=feature_cols + targets).copy()
+
     thr = spatial_threshold(df)
 
     train = df[df["cx"] < thr].copy()
-    test = df[df["cx"] >= thr].copy()
 
     X_train = train[feature_cols].values
     X_all = df[feature_cols].values
-
-    targets = ["d_built", "d_veg", "d_water"]
 
     out = df[[
         "grid_id", "cx", "cy",
@@ -83,6 +81,7 @@ def main(model_name="linear"):
 
 if __name__ == "__main__":
     import argparse
+
     p = argparse.ArgumentParser()
     p.add_argument("--model", type=str, default="linear", choices=["linear", "rf"])
     args = p.parse_args()

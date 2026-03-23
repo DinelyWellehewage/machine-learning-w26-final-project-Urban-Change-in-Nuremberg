@@ -6,9 +6,85 @@ import pydeck as pdk
 
 DATA_PATH = "outputs/app/app_2020_2021.geojson"
 
-st.set_page_config(page_title="Nuremberg Urban Change", layout="wide")
+
+def sign_accuracy(y_true, y_pred, tol=0.01):
+    def sign(x):
+        if abs(x) < tol:
+            return 0
+        return np.sign(x)
+
+    true_sign = np.vectorize(sign)(y_true)
+    pred_sign = np.vectorize(sign)(y_pred)
+    return float(np.mean(true_sign == pred_sign))
+
+
+def filter_geojson_by_split(gj, split_key=None, split_value=None):
+    if split_key is None or split_value is None:
+        return gj
+
+    filtered = {"type": "FeatureCollection", "features": []}
+    for feat in gj["features"]:
+        if feat["properties"].get(split_key) == split_value:
+            filtered["features"].append(feat)
+    return filtered
+
+
+# ✅ FIXED: no abs(), no functions → deck.gl safe
+def make_diverging_fill_color_expr(layer_choice, vmax_abs):
+    return f"""
+    [
+      255 * (properties.{layer_choice} < 0),
+      255 * (1 - (
+        (properties.{layer_choice} >= 0) * (properties.{layer_choice}) +
+        (properties.{layer_choice} < 0) * (-properties.{layer_choice})
+      ) / {vmax_abs}),
+      255 * (properties.{layer_choice} > 0),
+      170
+    ]
+    """
+
+
+def make_deck(data, layer_choice, vmax_abs, center_lon, center_lat, tooltip):
+    get_fill = make_diverging_fill_color_expr(layer_choice, vmax_abs)
+
+    layer = pdk.Layer(
+        "GeoJsonLayer",
+        data=data,
+        pickable=True,
+        filled=True,
+        stroked=True,
+        get_fill_color=get_fill,
+        get_line_color=[40, 40, 40, 80],
+        line_width_min_pixels=1,
+    )
+
+    view_state = pdk.ViewState(
+        longitude=center_lon,
+        latitude=center_lat,
+        zoom=11.2,
+        pitch=0,
+    )
+
+    return pdk.Deck(
+        layers=[layer],
+        initial_view_state=view_state,
+        tooltip=tooltip,
+    )
+
+
+# -------------------------
+# PAGE SETUP
+# -------------------------
+
+st.set_page_config(page_title="Nuremberg Urban Change Explorer", layout="wide")
 st.title("Nuremberg Urban Change (2020→2021)")
-st.caption("Change prediction using ESA WorldCover labels and Sentinel-2 features.")
+st.caption(
+    "Change prediction using ESA WorldCover labels and Sentinel-2 features."
+)
+
+# -------------------------
+# LOAD DATA
+# -------------------------
 
 with open(DATA_PATH, "r", encoding="utf-8") as f:
     gj = json.load(f)
@@ -19,10 +95,20 @@ df = pd.DataFrame(props)
 center_lon = float(pd.to_numeric(df["centroid_lon"], errors="coerce").mean())
 center_lat = float(pd.to_numeric(df["centroid_lat"], errors="coerce").mean())
 
+# -------------------------
+# SELECTORS
+# -------------------------
+
 target_map = {
     "Built-up change": "d_built",
     "Vegetation change": "d_veg",
-    "Water change": "d_water"
+    "Water change": "d_water",
+}
+
+target_explanations = {
+    "d_built": "Positive values mean built-up area increased. Negative values mean built-up area decreased.",
+    "d_veg": "Positive values mean vegetation increased. Negative values mean vegetation decreased.",
+    "d_water": "Positive values mean water area increased. Negative values mean water area decreased.",
 }
 
 target_label = st.selectbox("Target", list(target_map.keys()))
@@ -33,101 +119,218 @@ if f"{target_key}_pred_rf" in df.columns:
     available_models.append("rf")
 
 model_choice = st.selectbox("Model", available_models)
-
-layer_mode = st.selectbox(
-    "Layer",
-    ["Truth", "Prediction", "Absolute Error"],
-    index=1
-)
-
 show_test_only = st.checkbox("Show only test area", value=False)
 
-if layer_mode == "Truth":
-    layer_choice = f"{target_key}_true"
-elif layer_mode == "Prediction":
-    layer_choice = f"{target_key}_pred_{model_choice}"
-else:
-    layer_choice = f"{target_key}_abs_error_{model_choice}"
+st.caption(target_explanations[target_key])
 
-vals = pd.to_numeric(df[layer_choice], errors="coerce")
-if vals.notna().sum() == 0:
-    st.error(f"No values found for {layer_choice}")
+# -------------------------
+# DATA PREP
+# -------------------------
+
+truth_col = f"{target_key}_true"
+pred_col = f"{target_key}_pred_{model_choice}"
+error_col = f"{target_key}_abs_error_{model_choice}"
+
+required_cols = [truth_col, pred_col, error_col]
+missing_cols = [c for c in required_cols if c not in df.columns]
+if missing_cols:
+    st.error(f"Missing required columns: {missing_cols}")
     st.stop()
 
-vmin = float(np.nanquantile(vals, 0.05))
-vmax = float(np.nanquantile(vals, 0.95))
-if vmin == vmax:
-    vmin -= 1e-6
-    vmax += 1e-6
-
 if show_test_only:
-    split_key = f"split_{model_choice}"
-    filtered = {"type": "FeatureCollection", "features": []}
-    for feat in gj["features"]:
-        if feat["properties"].get(split_key) == "test":
-            filtered["features"].append(feat)
-    data_for_layer = filtered
+    df_view = df[df[f"split_{model_choice}"] == "test"].copy()
+    gj_view = filter_geojson_by_split(gj, f"split_{model_choice}", "test")
 else:
-    data_for_layer = gj
+    df_view = df.copy()
+    gj_view = gj
 
-get_fill = f"""
-[
-  255 * (properties.{layer_choice} - {vmin}) / ({vmax} - {vmin}),
-  80,
-  255 * (1 - (properties.{layer_choice} - {vmin}) / ({vmax} - {vmin})),
-  170
-]
-"""
+truth_vals = pd.to_numeric(df_view[truth_col], errors="coerce")
+pred_vals = pd.to_numeric(df_view[pred_col], errors="coerce")
+error_vals = pd.to_numeric(df_view[error_col], errors="coerce")
 
-layer = pdk.Layer(
-    "GeoJsonLayer",
-    data=data_for_layer,
-    pickable=True,
-    filled=True,
-    stroked=True,
-    get_fill_color=get_fill,
-    get_line_color=[30, 30, 30, 80],
-    line_width_min_pixels=1,
+combined_vals = pd.concat([truth_vals, pred_vals], axis=0)
+vmax_abs = float(np.nanquantile(np.abs(combined_vals), 0.95))
+if vmax_abs == 0:
+    vmax_abs = 1e-6
+
+error_vmax = float(np.nanquantile(error_vals, 0.95))
+if error_vmax == 0:
+    error_vmax = 1e-6
+
+valid_mask = truth_vals.notna() & pred_vals.notna()
+y_true = truth_vals[valid_mask].to_numpy()
+y_pred = pred_vals[valid_mask].to_numpy()
+
+mae = float(np.mean(np.abs(y_true - y_pred)))
+sign_acc = sign_accuracy(y_true, y_pred)
+
+model_label = "Ridge" if model_choice == "linear" else "Random Forest"
+
+# -------------------------
+# METRICS
+# -------------------------
+
+m1, m2, m3 = st.columns(3)
+m1.metric("Model", model_label)
+m2.metric("MAE", f"{mae:.4f}")
+m3.metric("Sign accuracy", f"{sign_acc:.3f}")
+
+# -------------------------
+# LEGEND + EXPLANATION
+# -------------------------
+
+st.markdown(
+    """
+<div style="padding:10px; border:1px solid #444; border-radius:8px; margin-bottom:12px;">
+<b>Legend</b><br>
+<span style="color:#ff4d4d;">■</span> Decrease
+&nbsp;&nbsp;
+<span style="color:#dddddd;">■</span> No / little change
+&nbsp;&nbsp;
+<span style="color:#4d79ff;">■</span> Increase
+<br><br>
+<span style="font-size:0.9em; color:#bbb;">
+Gradient intensity shows how strong the change is
+</span>
+</div>
+""",
+    unsafe_allow_html=True,
 )
+
+st.info(
+    """
+**Map Information**
+- **Truth** = real observed change (2020 → 2021)
+- **Prediction** = model estimate for the same location
+- **Blue** = increase
+- **Red** = decrease
+- **Light color** = little or no change
+"""
+)
+
+# -------------------------
+# MAPS
+# -------------------------
+
+if target_key == "d_built":
+    base_2020 = "built_up_prop_2020"
+    base_2021 = "built_up_prop_2021"
+    base_label = "Built-up"
+elif target_key == "d_veg":
+    base_2020 = "veg_prop_2020"
+    base_2021 = "veg_prop_2021"
+    base_label = "Vegetation"
+else:
+    base_2020 = "water_prop_2020"
+    base_2021 = "water_prop_2021"
+    base_label = "Water"
 
 tooltip = {
     "html": f"""
     <b>grid_id:</b> {{grid_id}}<br/>
-    <b>Built-up 2020:</b> {{built_up_prop_2020}}<br/>
-    <b>Built-up 2021:</b> {{built_up_prop_2021}}<br/>
-    <b>Veg 2020:</b> {{veg_prop_2020}}<br/>
-    <b>Veg 2021:</b> {{veg_prop_2021}}<br/>
-    <b>Water 2020:</b> {{water_prop_2020}}<br/>
-    <b>Water 2021:</b> {{water_prop_2021}}<br/>
     <hr/>
-    <b>{target_key} true:</b> {{{target_key}_true}}<br/>
-    <b>{target_key} pred linear:</b> {{{target_key}_pred_linear}}<br/>
-    <b>{target_key} error linear:</b> {{{target_key}_abs_error_linear}}<br/>
-    <b>{target_key} pred rf:</b> {{{target_key}_pred_rf}}<br/>
-    <b>{target_key} error rf:</b> {{{target_key}_abs_error_rf}}<br/>
+    <b>{base_label} 2020:</b> {{{base_2020}}}<br/>
+    <b>{base_label} 2021:</b> {{{base_2021}}}<br/>
+    <hr/>
+    <b>{target_key} true:</b> {{{truth_col}}}<br/>
+    <b>{target_key} pred:</b> {{{pred_col}}}<br/>
+    <b>abs error:</b> {{{error_col}}}<br/>
     """,
     "style": {"backgroundColor": "white", "color": "black"},
 }
 
-view_state = pdk.ViewState(
+st.subheader("Observed vs Predicted Change")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.markdown("**Truth**")
+    st.pydeck_chart(
+        make_deck(
+            gj_view, truth_col, vmax_abs, center_lon, center_lat, tooltip
+        ),
+        use_container_width=True,
+    )
+
+with col2:
+    st.markdown(f"**Prediction ({model_label})**")
+    st.pydeck_chart(
+        make_deck(gj_view, pred_col, vmax_abs, center_lon, center_lat, tooltip),
+        use_container_width=True,
+    )
+
+st.markdown(
+    """
+<div style="padding:10px; border:1px solid #444; border-radius:8px; margin-top:12px; max-width:400px;">
+  <b>Color meaning (intensity)</b><br>
+  🔴 Strong negative<br>
+  🟠 Slight negative<br>
+  ⚪ Near zero<br>
+  🟢 Slight positive<br>
+  🔵 Strong positive
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+
+# -------------------------
+# ERROR MAP
+# -------------------------
+
+st.subheader("Error Map")
+
+st.markdown(
+    """
+<div style="padding:10px; border:1px solid #444; border-radius:8px; margin-bottom:12px;">
+<b>Error legend</b><br>
+<span style="color:#ffd699;">■</span> Low error<br>
+<span style="color:#ff8c00;">■</span> Medium error<br>
+<span style="color:#ff3300;">■</span> High error
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+st.info(
+    """
+**Error Map Information**
+- Shows how wrong the model is
+- Darker = bigger mistake
+- Lighter = smaller mistake
+- Highlights where the model struggles
+"""
+)
+
+error_fill = f"""
+[
+  255,
+  140 * (1 - (properties.{error_col} / {error_vmax})),
+  0,
+  180
+]
+"""
+
+error_layer = pdk.Layer(
+    "GeoJsonLayer",
+    data=gj_view,
+    pickable=True,
+    filled=True,
+    stroked=True,
+    get_fill_color=error_fill,
+)
+
+error_view = pdk.ViewState(
     longitude=center_lon,
     latitude=center_lat,
     zoom=11.2,
-    pitch=0
 )
 
 st.pydeck_chart(
     pdk.Deck(
-        layers=[layer],
-        initial_view_state=view_state,
-        tooltip=tooltip
-    )
+        layers=[error_layer],
+        initial_view_state=error_view,
+        tooltip=tooltip,
+    ),
+    use_container_width=True,
 )
-
-with st.expander("How to interpret"):
-    st.markdown("""
-- **Truth** = actual change from ESA WorldCover labels.
-- **Prediction** = model-predicted change from Sentinel-2 features.
-- **Absolute Error** = absolute difference between truth and prediction.
-- The **test area** is the rightmost 25% of the city used for spatial holdout evaluation.
-""")
