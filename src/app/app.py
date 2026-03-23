@@ -259,63 +259,63 @@ st.markdown(
 )
 
 
-# # -------------------------
-# # ERROR MAP
-# # -------------------------
+# -------------------------
+# ERROR MAP
+# -------------------------
 
-# st.subheader("Where the Model Makes Mistakes")
+st.subheader("Where the Model Makes Mistakes")
 
-# st.markdown(
-#     """
-# <div style="padding:10px; border:1px solid #444; border-radius:8px; margin-bottom:12px;">
-# <b>Error legend</b><br>
-# <span style="color:#ffd699;">■</span> Low error<br>
-# <span style="color:#ff8c00;">■</span> Medium error<br>
-# <span style="color:#ff3300;">■</span> High error
-# </div>
-# """,
-#     unsafe_allow_html=True,
-# )
+st.markdown(
+    """
+<div style="padding:10px; border:1px solid #444; border-radius:8px; margin-bottom:12px;">
+<b>Error legend</b><br>
+<span style="color:#ffd699;">■</span> Low error<br>
+<span style="color:#ff8c00;">■</span> Medium error<br>
+<span style="color:#ff3300;">■</span> High error
+</div>
+""",
+    unsafe_allow_html=True,
+)
 
-# st.info(
-#     """
-# **How to read the error map**
-# - Shows how wrong the model is
-# - Darker = bigger mistake
-# - Lighter = smaller mistake
-# - Highlights where the model struggles
-# """
-# )
+st.info(
+    """
+**How to read the error map**
+- Shows how wrong the model is
+- Darker = bigger mistake
+- Lighter = smaller mistake
+- Highlights where the model struggles
+"""
+)
 
-# error_fill = f"""
-# [
-#   255,
-#   140 * (1 - (properties.{error_col} / {error_vmax})),
-#   0,
-#   180
-# ]
-# """
+error_fill = f"""
+[
+  255,
+  140 * (1 - (properties.{error_col} / {error_vmax})),
+  0,
+  180
+]
+"""
 
-# error_layer = pdk.Layer(
-#     "GeoJsonLayer",
-#     data=gj_view,
-#     pickable=True,
-#     filled=True,
-#     stroked=True,
-#     get_fill_color=error_fill,
-# )
+error_layer = pdk.Layer(
+    "GeoJsonLayer",
+    data=gj_view,
+    pickable=True,
+    filled=True,
+    stroked=True,
+    get_fill_color=error_fill,
+)
 
-# error_view = pdk.ViewState(
-#     longitude=center_lon,
-#     latitude=center_lat,
-#     zoom=11.2,
-# )
+error_view = pdk.ViewState(
+    longitude=center_lon,
+    latitude=center_lat,
+    zoom=11.2,
+)
 
-# st.pydeck_chart(
-#     pdk.Deck(
-#         layers=[error_layer],
-#         initial_view_state=error_view,
-#         tooltip=tooltip,
-#     ),
-#     use_container_width=True,
-# )
+st.pydeck_chart(
+    pdk.Deck(
+        layers=[error_layer],
+        initial_view_state=error_view,
+        tooltip=tooltip,
+    ),
+    use_container_width=True,
+)
