@@ -121,7 +121,6 @@ if f"{target_key}_pred_rf" in df.columns:
 model_choice = st.selectbox("Model", available_models)
 show_test_only = st.checkbox("Show only test area", value=False)
 
-# ✅ Target explanation (important UX improvement)
 st.caption(target_explanations[target_key])
 
 # -------------------------
