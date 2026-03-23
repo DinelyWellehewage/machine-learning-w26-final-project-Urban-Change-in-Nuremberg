@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 
-from sklearn.linear_model import LinearRegression
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.linear_model import RidgeCV
@@ -46,7 +45,7 @@ def train_for_target(df, feature_cols, target_col):
         "test_sign_accuracy": sign_accuracy(y_test, y_test_pred),
     }
 
-    print(f"\n=== Linear Regression ({target_col}) ===")
+    print(f"\n=== Ridge Regression ({target_col}) ===")
     print("Train MAE:", metrics["train_mae"])
     print("Test  MAE:", metrics["test_mae"])
     print("Train R2 :", metrics["train_r2"])
