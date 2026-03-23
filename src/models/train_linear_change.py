@@ -2,8 +2,11 @@ import numpy as np
 import pandas as pd
 
 from sklearn.linear_model import LinearRegression
+from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.linear_model import RidgeCV
+from sklearn.pipeline import Pipeline
+
 
 from src.config import DATA_PROCESSED
 from src.models.features import prepare_features
@@ -25,7 +28,10 @@ def train_for_target(df, feature_cols, target_col):
     print("Test size:", len(test))
     print("Spatial threshold (cx):", threshold)
 
-    model = RidgeCV(alphas=np.logspace(-3, 3, 20))
+    model = Pipeline([
+        ("scaler", StandardScaler()),
+        ("ridge", RidgeCV(alphas=np.logspace(-3, 3, 20)))
+    ])
     model.fit(X_train, y_train)
 
     y_train_pred = model.predict(X_train)
@@ -47,9 +53,11 @@ def train_for_target(df, feature_cols, target_col):
     print("Test  R2 :", metrics["test_r2"])
     print("Sign accuracy (test):", metrics["test_sign_accuracy"])
 
+    ridge = model.named_steps["ridge"]
+
     coef_df = pd.DataFrame({
         "feature": feature_cols,
-        "coef": model.coef_
+        "coef": ridge.coef_
     })
     coef_df["abs"] = coef_df["coef"].abs()
 
