@@ -5,6 +5,29 @@ from src.config import DATA_PROCESSED, APP_OUT, CRS_WGS84
 from src.utils_dirs import ensure_dirs
 
 
+def add_composition_eval_columns(g, model_suffix):
+    targets = [
+        ("built_up_prop", "d_built"),
+        ("veg_prop", "d_veg"),
+        ("water_prop", "d_water"),
+    ]
+
+    for comp_prefix, change_prefix in targets:
+        pred_2021_col = f"{comp_prefix}_2021_pred_{model_suffix}"
+        true_2021_col = f"{comp_prefix}_2021"
+        abs_err_col = f"{comp_prefix}_2021_abs_error_{model_suffix}"
+        unc_col = f"{comp_prefix}_2021_uncertainty_{model_suffix}"
+        change_unc_col = f"{change_prefix}_uncertainty_{model_suffix}"
+
+        if pred_2021_col in g.columns:
+            g[abs_err_col] = (g[true_2021_col] - g[pred_2021_col]).abs()
+
+        if change_unc_col in g.columns:
+            g[unc_col] = g[change_unc_col]
+
+    return g
+
+
 def main():
     ensure_dirs()
     APP_OUT.mkdir(parents=True, exist_ok=True)
@@ -50,6 +73,7 @@ def main():
     })
 
     g = g.merge(pred_lin, on="grid_id", how="left")
+    g = add_composition_eval_columns(g, "linear")
 
     rf_path = APP_OUT / "preds_rf.csv"
     if rf_path.exists():
@@ -78,6 +102,7 @@ def main():
             "water_prop_2021_pred": "water_prop_2021_pred_rf",
         })
         g = g.merge(pred_rf, on="grid_id", how="left")
+        g = add_composition_eval_columns(g, "rf")
 
     out_path = APP_OUT / "app_2020_2021.geojson"
     g.to_file(out_path, driver="GeoJSON")
