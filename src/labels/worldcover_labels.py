@@ -54,7 +54,7 @@ def build_worldcover_labels_for_year(
     Returns a GeoDataFrame with added columns:
       built_up_prop_YEAR, veg_prop_YEAR, water_prop_YEAR, other_prop_YEAR
     """
-    # --- Connect to STAC API (this is the dataset "API call" entry point) ---
+    # Connect to STAC API (this is the dataset "API call" entry point)
     catalog = Client.open(
         "https://planetarycomputer.microsoft.com/api/stac/v1",
         modifier=pc.sign_inplace
