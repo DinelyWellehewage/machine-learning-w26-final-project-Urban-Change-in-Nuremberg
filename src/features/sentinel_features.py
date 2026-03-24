@@ -14,7 +14,6 @@ from src.config import CRS_WGS84, CRS_UTM32N, DATA_INTERIM, DATA_PROCESSED
 
 
 def _stac_catalog():
-    # This is where we "call the API" entrypoint (connect to STAC service)
     return Client.open(
         "https://planetarycomputer.microsoft.com/api/stac/v1",
         modifier=pc.sign_inplace
@@ -97,16 +96,16 @@ def build_s2_features_for_year(year: int, resolution_m: int = 20, per_tile_scene
     minx, miny, maxx, maxy = boundary_wgs84.total_bounds
     bbox_wgs84 = (float(minx), float(miny), float(maxx), float(maxy))
 
-    # 1) Search scenes (API query happens here)
+    # Search scenes (API query happens here)
     items = _search_s2_items(bbox_wgs84, year=year, cloud_lt=cloud_lt)
 
-    # 2) Select per-tile scenes to ensure full coverage
+    # Select per-tile scenes to ensure full coverage
     selected, tiles = _select_best_scenes_per_tile(items, per_tile=per_tile_scenes)
 
     # Bands: (B11 is SWIR, useful for built-up index)
     bands = ["B02", "B03", "B04", "B08", "B11"]
 
-    # 3) Load data cube (reproject to UTM, set resolution)
+    # Load data cube (reproject to UTM, set resolution)
     ds = odc.stac.load(
         selected,
         bands=bands,
@@ -117,10 +116,10 @@ def build_s2_features_for_year(year: int, resolution_m: int = 20, per_tile_scene
         chunks={"x": 2048, "y": 2048},
     )
 
-    # 4) Median composite over time (reduces cloud influence)
+    # Median composite over time (reduces cloud influence)
     comp = ds.median(dim="time", skipna=True).compute()
 
-    # 5) Indices
+    # Indices
     nir = comp["B08"].astype("float32")
     red = comp["B04"].astype("float32")
     green = comp["B03"].astype("float32")
@@ -130,7 +129,7 @@ def build_s2_features_for_year(year: int, resolution_m: int = 20, per_tile_scene
     ndbi = (swir - nir) / (swir + nir + 1e-6)
     ndwi = (green - nir) / (green + nir + 1e-6)
 
-    # 6) Save rasters (interim) so zonal_stats is stable and debuggable
+    # Save rasters (interim) so zonal_stats is stable and debuggable
     DATA_INTERIM.mkdir(parents=True, exist_ok=True)
 
     geobox = ds.odc.geobox
@@ -154,7 +153,7 @@ def build_s2_features_for_year(year: int, resolution_m: int = 20, per_tile_scene
     _save_geotiff_from_xarray(ndbi, paths["NDBI_med"], geobox)
     _save_geotiff_from_xarray(ndwi, paths["NDWI_med"], geobox)
 
-    # 7) Zonal medians: aggregate per grid cell
+    # Zonal medians: aggregate per grid cell
     def zonal_median(tif_path):
         stats = zonal_stats(grid, str(tif_path), stats=["median"], nodata=0)
         return [s["median"] for s in stats]

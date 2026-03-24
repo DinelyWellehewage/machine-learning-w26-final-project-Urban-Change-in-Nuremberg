@@ -40,7 +40,7 @@ def build_final_dataset():
     cols_to_drop = [c for c in df.columns if c.endswith("_x") or c.endswith("_y")]
     df = df.drop(columns=cols_to_drop)
 
-    # --- Create change labels ---
+    # Create change labels
     df["d_built"] = df["built_up_prop_2021"] - df["built_up_prop_2020"]
     df["d_veg"] = df["veg_prop_2021"] - df["veg_prop_2020"]
     df["d_water"] = df["water_prop_2021"] - df["water_prop_2020"]
