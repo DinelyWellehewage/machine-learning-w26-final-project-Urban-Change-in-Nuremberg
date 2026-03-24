@@ -172,8 +172,8 @@ python -m src.datasets.build_dataset
 python -m src.models.train_linear_change
 python -m src.models.train_rf_change
 
-python -m src.models.predict_and_export --model linear
-python -m src.models.predict_and_export --model rf
+python -m src.models.predict_and_export --model linear -n_boot 30
+python -m src.models.predict_and_export --model rf -n_boot 30
 
 python -m src.app.build_app_geojson
 
