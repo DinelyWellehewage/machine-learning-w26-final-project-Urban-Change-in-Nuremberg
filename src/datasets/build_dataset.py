@@ -55,5 +55,3 @@ if __name__ == "__main__":
     df.to_csv(out_path, index=False)
 
     print("Saved:", out_path)
-    print("Shape:", df.shape)
-    print("\nNaN counts:\n", df.isna().sum())

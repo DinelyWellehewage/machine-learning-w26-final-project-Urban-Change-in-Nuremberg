@@ -82,12 +82,6 @@ def main(model_name="linear", n_boot=50):
 
     train, test, threshold = spatial_split(df)
 
-    print("Rows after dropna:", len(df))
-    print("Number of features:", len(feature_cols))
-    print("Train size:", len(train))
-    print("Test size:", len(test))
-    print("Spatial threshold (cx):", threshold)
-
     X_all = df[feature_cols].values
 
     out = df[[
@@ -102,8 +96,6 @@ def main(model_name="linear", n_boot=50):
     out["model"] = model_name
 
     for target in TARGET_COLS:
-        print("\n" + "=" * 60)
-        print(f"Bootstrap prediction for target: {target}")
 
         preds_boot = []
 
@@ -128,8 +120,6 @@ def main(model_name="linear", n_boot=50):
 
         out = add_prediction_columns(out, target, pred_mean, pred_std)
 
-        print("Prediction mean min/max:", float(pred_mean.min()), float(pred_mean.max()))
-        print("Prediction uncertainty mean:", float(pred_std.mean()))
 
     out = add_composition_diagnostics(out)
 

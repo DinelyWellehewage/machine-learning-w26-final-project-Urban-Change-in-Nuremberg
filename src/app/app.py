@@ -263,7 +263,7 @@ def render_top_features(importance_df_art, target_key, model_choice):
 
     st.dataframe(
         table_df.reset_index(drop=True),
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -389,7 +389,7 @@ def render_change_mode(
                 center_lat,
                 tooltip,
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
     with col2:
@@ -402,7 +402,7 @@ def render_change_mode(
                 center_lat,
                 tooltip,
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
     st.subheader("Change Error Map")
@@ -421,7 +421,7 @@ def render_change_mode(
             center_lat,
             tooltip,
         ),
-        use_container_width=True,
+        width="stretch",
     )
 
     st.subheader("Change Uncertainty Map")
@@ -440,7 +440,7 @@ def render_change_mode(
             center_lat,
             tooltip,
         ),
-        use_container_width=True,
+        width="stretch",
     )
 
     render_top_features(importance_df_art, cfg["target_key"], model_choice)
@@ -553,7 +553,7 @@ def render_composition_2021_mode(
                 center_lat,
                 tooltip,
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
     with col2:
@@ -566,7 +566,7 @@ def render_composition_2021_mode(
                 center_lat,
                 tooltip,
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
     st.subheader("Composition Error Map (2021)")
@@ -585,7 +585,7 @@ def render_composition_2021_mode(
             center_lat,
             tooltip,
         ),
-        use_container_width=True,
+        width="stretch",
     )
 
     st.subheader("Composition Uncertainty Map (2021)")
@@ -603,7 +603,7 @@ def render_composition_2021_mode(
             center_lat,
             tooltip,
         ),
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -651,7 +651,7 @@ def render_composition_2020_mode(df_view, gj_view, cfg, model_label, center_lon,
             center_lat,
             tooltip,
         ),
-        use_container_width=True,
+        width="stretch",
     )
 
     st.warning(

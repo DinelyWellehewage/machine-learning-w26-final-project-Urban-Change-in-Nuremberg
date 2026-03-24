@@ -20,8 +20,6 @@ def main(year: int):
     feat.to_csv(out_path, index=False)
 
     print("Saved:", out_path)
-    print("Meta:", meta)
-    print("NaN counts:\n", feat.isna().sum())
 
 
 if __name__ == "__main__":
