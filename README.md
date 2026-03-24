@@ -132,23 +132,19 @@ Built with **Streamlit**, includes:
 - Python 3.10+
 - Internet connection (data fetched from ESA Planetary Computer)
 
+> **Note:** Depending on your system, use `python3`/`pip3` or `python`/`pip`.
+
 ### Run Full Pipeline
 
-git clone <repo-url>
-cd machine-learning-w26-final-project-dev-model-exploration
+> ⚠️ **Note:** The full pipeline includes data downloading, feature extraction, model training, and bootstrap predictions (30 iterations per model). This may take a while depending on your machine and internet connection.
+
+```bash
 python run.py
-
-This will:
-
-- Create a virtual environment
-- Install dependencies
-- Download data
-- Generate features and labels
-- Train models
-- Export predictions
-- Prepare dashboard data
+```
 
 ### Launch Dashboard
+
+Once the pipeline has finished, you can launch the interactive Streamlit dashboard:
 
 ```bash
 python run.py --app
@@ -159,6 +155,8 @@ python run.py --app
 ## ⚙️ Manual Pipeline Execution
 
 ```bash
+pip install -r requirements.txt
+
 python -m src.geo.run_make_boundary_and_grid
 
 python -m src.labels.run_worldcover_labels --year 2020
@@ -172,8 +170,9 @@ python -m src.datasets.build_dataset
 python -m src.models.train_linear_change
 python -m src.models.train_rf_change
 
-python -m src.models.predict_and_export --model linear -n_boot 30
-python -m src.models.predict_and_export --model rf -n_boot 30
+# Bootstrap predictions (30 iterations) — this may take a while
+python -m src.models.predict_and_export --model linear --n_boot 30
+python -m src.models.predict_and_export --model rf --n_boot 30
 
 python -m src.app.build_app_geojson
 
